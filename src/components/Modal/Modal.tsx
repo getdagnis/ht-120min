@@ -1,7 +1,8 @@
 import { useTranslations } from 'next-intl';
-import React, { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import styles from './Modal.module.sass';
 import { X } from 'phosphor-react';
+import { trackActivity } from '../../hooks/useActivityTracking';
 
 interface ModalProps {
   isOpen: boolean;
@@ -50,10 +51,23 @@ export const Modal: React.FC<ModalProps> = ({
 
   const locallyForcedOpen = openLocal && isLocalHost && !localDismissed;
   const open = isOpen || locallyForcedOpen;
+  const wasOpen = useRef(open);
+  const modalName = useRef(ariaLabel || title || 'Unnamed');
   const handleClose = useCallback(() => {
     if (locallyForcedOpen) setLocalDismissed(true);
     onClose();
   }, [locallyForcedOpen, onClose]);
+
+  useEffect(() => {
+    if (wasOpen.current && !open) {
+      void trackActivity('modal_closed', {
+        route: window.location.pathname + window.location.search,
+        metadata: { modal: modalName.current.slice(0, 80) },
+      });
+    }
+    if (open) modalName.current = ariaLabel || title || 'Unnamed';
+    wasOpen.current = open;
+  }, [open, ariaLabel, title]);
 
   useEffect(() => {
     if (open) {

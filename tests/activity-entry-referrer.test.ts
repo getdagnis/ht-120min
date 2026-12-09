@@ -125,6 +125,8 @@ test('Forge keeps exact visit URLs and groups production Hattrick hosts by forum
     event('2', 'hattrick-visit', '2026-11-20T10:01:00Z', 'page_view', null),
     event('1', 'direct-visit', '2026-11-20T10:00:00Z', 'page_view', null),
     event('0', 'direct-visit', '2026-11-20T10:00:30Z', 'login', 'https://chpp.hattrick.org/oauth'),
+    { ...event('modal', 'direct-visit', '2026-11-20T10:00:40Z', 'modal_closed', null),
+      metadata: { modal: 'Welcome to HT-120min' } },
   ];
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -141,8 +143,15 @@ test('Forge keeps exact visit URLs and groups production Hattrick hosts by forum
   const request = { method: 'GET', query: { route: 'forge-stats', all: '1' },
     headers: { cookie, host: 'ht-120min.vercel.app' } } as unknown as VercelRequest;
   await appHandler(request, response);
-  const visits = result.visits as Array<{ visitId: string; referrer: string | null }>;
+  const visits = result.visits as Array<{ visitId: string; referrer: string | null;
+    entries: Array<{ kind: string; index?: number; label?: string }> }>;
   assert.equal(visits.find((visit) => visit.visitId === 'direct-visit')?.referrer, null);
+  assert.deepEqual(visits.find((visit) => visit.visitId === 'direct-visit')?.entries.map(({ kind, index, label }) =>
+    ({ kind, index, label })), [
+    { kind: 'page', index: 0, label: undefined },
+    { kind: 'action', index: undefined, label: 'login' },
+    { kind: 'action', index: undefined, label: 'closed Welcome to HT-120min modal' },
+  ]);
   assert.equal(visits.find((visit) => visit.visitId === 'hattrick-visit')?.referrer,
     'https://stage.hattrick.org/Forum/Read.aspx?t=17699364&n=1&v=0');
   assert.equal(visits.find((visit) => visit.visitId === 'prod-visit-0')?.referrer,

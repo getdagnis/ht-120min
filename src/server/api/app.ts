@@ -3997,6 +3997,7 @@ async function handleForgeStats(req: VercelRequest, res: VercelResponse) {
     referrer: string | null;
     pages: Array<{ route: string; visitedAt: string; theme: string | null; durationSeconds: number | null; maxScrollPercent: number | null }>;
     actions: string[];
+    entries: Array<{ kind: 'page' | 'action'; index?: number; label?: string; at: string }>;
   }>();
   const visitKey = (event: ForgeActivityRow) => event.visit_id ||
     `legacy:${event.visitor_id}:${Math.floor(Date.parse(event.occurred_at) / (30 * 60 * 1000))}`;
@@ -4019,6 +4020,7 @@ async function handleForgeStats(req: VercelRequest, res: VercelResponse) {
       referrer: event.event_type === 'page_view' ? entrySource : null,
       pages: [],
       actions: [],
+      entries: [] as Array<{ kind: 'page' | 'action'; index?: number; label?: string; at: string }>,
     };
     visit.userId = event.resolved_user_id || visit.userId;
     visit.managerName = event.resolved_manager_name || visit.managerName;
@@ -4030,6 +4032,7 @@ async function handleForgeStats(req: VercelRequest, res: VercelResponse) {
     visit.browser ||= event.browser;
     if (event.event_type === 'page_view') visit.referrer ||= entrySource;
     if (event.event_type === 'page_view' && event.route) {
+      visit.entries.push({ kind: 'page', index: visit.pages.length, at: event.occurred_at });
       visit.pages.push({
         route: event.route,
         visitedAt: event.occurred_at,
@@ -4046,6 +4049,13 @@ async function handleForgeStats(req: VercelRequest, res: VercelResponse) {
       }
     } else if (event.event_type !== 'page_view' && event.event_type !== 'page_exit') {
       visit.actions.push(event.event_type);
+      const modal = event.event_type === 'modal_closed' && typeof event.metadata?.modal === 'string'
+        ? event.metadata.modal.slice(0, 80) : null;
+      visit.entries.push({
+        kind: 'action',
+        label: modal ? `closed ${modal} modal` : event.event_type,
+        at: event.occurred_at,
+      });
     }
     visitGroups.set(visitId, visit);
   }

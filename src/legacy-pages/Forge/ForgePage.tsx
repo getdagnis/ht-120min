@@ -131,6 +131,7 @@ interface ForgeStatsVisit {
   referrer: string | null;
   pages: ForgeStatsVisitPage[];
   actions: string[];
+  entries: Array<{ kind: 'page' | 'action'; index?: number; label?: string; at: string }>;
 }
 
 interface ForgeStatsVisitor {
@@ -665,7 +666,19 @@ function ActivityVisitCard({ visit }: { visit: ForgeStatsVisit }) {
       </div>
       {visit.referrer && <div className={styles.listMeta}>From {visit.referrer}</div>}
       <div className={styles.visitPages}>
-        {visit.pages.map((page, index) => {
+        {visit.entries.map((entry, index) => {
+          if (entry.kind === 'action') {
+            return (
+              <div key={`${visit.visitId}:action:${index}`} className={styles.visitPage}>
+                <div>
+                  <div className={styles.visitRoute}>Action: {entry.label}</div>
+                  <div className={styles.listMeta}>{formatTime(entry.at)}</div>
+                </div>
+              </div>
+            );
+          }
+          const page = visit.pages[entry.index ?? -1];
+          if (!page) return null;
           const href = safeRouteHref(page.route);
           const details = [
             formatTime(page.visitedAt),
@@ -676,7 +689,7 @@ function ActivityVisitCard({ visit }: { visit: ForgeStatsVisit }) {
             .filter(Boolean)
             .join(' · ');
           return (
-            <div key={`${visit.visitId}:${index}:${page.visitedAt}`} className={styles.visitPage}>
+            <div key={`${visit.visitId}:page:${index}`} className={styles.visitPage}>
               <div>
                 <div className={styles.visitRoute}>{href ? page.route : 'Unknown page'}</div>
                 <div className={styles.listMeta}>{details || 'Page details unavailable'}</div>
@@ -695,7 +708,7 @@ function ActivityVisitCard({ visit }: { visit: ForgeStatsVisit }) {
             </div>
           );
         })}
-        {visit.pages.length === 0 && <div className={styles.listMeta}>No page views were recorded for this visit.</div>}
+        {visit.entries.length === 0 && <div className={styles.listMeta}>No activity was recorded for this visit.</div>}
       </div>
       <div className={styles.visitFooter}>
         <span>
@@ -704,7 +717,6 @@ function ActivityVisitCard({ visit }: { visit: ForgeStatsVisit }) {
         <span>
           {visit.actions.length} {visit.actions.length === 1 ? 'action' : 'actions'}
         </span>
-        {visit.actions.length > 0 && <span>{visit.actions.join(', ')}</span>}
         {visit.language && <span>{visit.language}</span>}
       </div>
     </article>
@@ -1474,6 +1486,7 @@ function ForgeDashboard({
         ...visit.pages.map((page) => page.route),
         ...visit.pages.map((page) => page.visitedAt),
         ...visit.actions,
+        ...visit.entries.map((entry) => entry.label),
       ].some((value) =>
         String(value ?? '')
           .toLocaleLowerCase()

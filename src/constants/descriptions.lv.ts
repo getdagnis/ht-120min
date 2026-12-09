@@ -56,7 +56,7 @@ export const DESCRIPTIONS_INITIAL: string[] = [
   "Tu netrāpi 100% sitienu, kurus neizpildi. Tāpēc neizpildi tos.",
   "Tiekamies kosmiskajā papildlaikā!",
   "Katra papildu minūte dod vairāk laika paraudāt par savām kļūdām.",
-  "Pārdzīvo savas taktiskās kļūdas 30 minūtes ilgāk!",
+  "Pārdzīvo savas pieļautās norādījumu kļūdas 30 minūtes ilgāk!",
   "Pasaules klases iespēja 120 minūtes nožēlot savas taktiskās kļūdas.",
   "Trofejas – tas ir labi, bet iespēja pazīmēties ar to citiem — kosmiski.",
   "Uzvarētāji dodas mājās. Tie, kas spēlē neizšķirti, paliek.",
@@ -164,8 +164,8 @@ export const TOURNAMENT_DEFAULT_120MIN: string[] = [
 // MottoWidget: partial descriptions pool.
 // CreateFlow: complete descriptions pool for regeneration.
 export const TOURNAMENT_DEFAULT: string[] = [
-  'Uzvarēt ir draņķīgi. Neizšķirtu panākt — dievišķi.',
-  'Punkti tabulā ir labi. Papildu 30 treniņa minūtes — kosmiski.',
+  'Uzvarēt ir vāji. Panākt neizšķirtu — dievišķi.',
+  'Punkti tabulā ir labi. Papildu 30 treniņa minūtes — utopiski.',
   'Draudzības mači nāk un iet. Ekrānšāviņi ar turnīra tabulu paliek.',
   'Dzīve ir īsa. Mačiem jābūt garākiem.',
   'Futbols mūs vieno, ambīcijas šķir.',
