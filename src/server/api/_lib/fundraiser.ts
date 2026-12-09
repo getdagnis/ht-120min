@@ -206,6 +206,13 @@ type BmcEnvelope = {
 };
 
 function asEuroCents(value: unknown): number | null {
+  if (typeof value === 'string') {
+    if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return null;
+    const [whole, fraction = ''] = value.split('.');
+    if (/[^0]/.test(fraction.slice(2))) return null;
+    const cents = Number(whole) * 100 + Number(fraction.slice(0, 2).padEnd(2, '0'));
+    return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
+  }
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
   const cents = Math.round(value * 100);
   return Number.isSafeInteger(cents) && Math.abs(cents / 100 - value) < 0.000001 ? cents : null;

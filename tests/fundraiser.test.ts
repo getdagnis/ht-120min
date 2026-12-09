@@ -303,6 +303,70 @@ test('Shop order uses extra item IDs, quantities, and integer EUR cents', () => 
   ] } }))?.items.length, 0);
 });
 
+test('BMC Shop event shape parses decimal-string item amounts without payment fees', () => {
+  const event = {
+    type: 'extra_purchase.created', attempt: 1, created: 1796818998,
+    event_id: 12345, live_mode: true,
+    data: {
+      id: 98766, amount: 5, object: 'payment', status: 'succeeded',
+      currency: 'EUR', refunded: 'false', created_at: 1796818996,
+      support_type: 'Extra', application_fee: '0.25', total_amount_charged: '5.46',
+      extras: [{ id: 599987, amount: '5.0000', object: 'extra', currency: 'EUR', quantity: 1 }],
+    },
+  };
+  assert.deepEqual(parseBmcShopOrder(event), {
+    paymentId: 98766, refunded: false,
+    createdAt: new Date(1796818996 * 1000).toISOString(),
+    eventAt: new Date(1796818998 * 1000).toISOString(),
+    items: [{ item_id: 599987, quantity: 1, euro_cents: 500 }],
+  });
+  assert.equal(parseBmcShopOrder({ ...event, data: {
+    ...event.data, extras: [{ ...event.data.extras[0], amount: '5.0010' }],
+  } }), null);
+});
+
+test('signed Shop webhook accepts BMC decimal-string amounts and records EUR item cents', async () => {
+  const previousSecret = process.env.BMC_WEBHOOK_SECRET;
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_SECRET_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.BMC_WEBHOOK_SECRET = 'test-secret';
+  process.env.SUPABASE_URL = 'https://fundraiser-test.invalid';
+  process.env.SUPABASE_SECRET_KEY = 'test-service-key';
+  let recordedOrder: Record<string, unknown> | undefined;
+  globalThis.fetch = async (_input, init) => {
+    recordedOrder = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response('null', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const body = JSON.stringify(shopEvent({ data: {
+      id: 98766, amount: 5, extras: [{ id: 599987, object: 'extra', amount: '5.0000', quantity: 1, currency: 'EUR' }],
+      application_fee: '0.25', total_amount_charged: '5.46',
+    } }));
+    let status = 200;
+    const res = {
+      setHeader: () => undefined,
+      status(value: number) { status = value; return this; },
+      json: () => undefined,
+    } as unknown as VercelResponse;
+    await handleBmcWebhook({
+      method: 'POST', body,
+      headers: { 'x-signature-sha256': createHmac('sha256', 'test-secret').update(body).digest('hex') },
+    } as unknown as VercelRequest, res);
+    assert.equal(status, 200);
+    assert.equal(recordedOrder?.p_payment_id, 98766);
+    assert.deepEqual(recordedOrder?.p_items, [{ item_id: 599987, quantity: 1, euro_cents: 500 }]);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousSecret === undefined) delete process.env.BMC_WEBHOOK_SECRET;
+    else process.env.BMC_WEBHOOK_SECRET = previousSecret;
+    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = previousKey;
+  }
+});
+
 test('refund and updated states are recognized; invalid amounts and IDs are rejected', () => {
   const refunded = shopEvent({ type: 'extra_purchase.refunded', data: { status: 'refunded', refunded: 'true' } });
   assert.equal(parseBmcShopOrder(refunded)?.refunded, true);
