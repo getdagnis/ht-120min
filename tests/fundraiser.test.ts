@@ -55,6 +55,7 @@ test('wall view publishes newest attributed Shop supporters without payment deta
     if (url.pathname.endsWith('/next_season_bmc_payments')) {
       assert.equal(url.searchParams.get('refunded'), 'eq.false');
       assert.equal(url.searchParams.get('claimed_manager_id'), 'not.is.null');
+      assert.equal(url.searchParams.get('payment_id'), 'neq.8800000721520001');
       assert.equal(url.searchParams.get('last_item_event_at'), 'not.is.null');
       return Response.json([
         { payment_id: 3, claimed_manager_id: 42, public_name: 'FlagManager', bmc_created_at: '2026-12-09T12:03:00Z' },

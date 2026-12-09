@@ -10,6 +10,8 @@ import { getServiceSupabase } from './supabase.js';
 const CLICK_MAX_AGE_SECONDS = 60 * 60;
 const RETURN_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 const PROMPT_MIN_AGE_MS = 10 * 24 * 60 * 60 * 1000;
+// Owner's synthetic webhook test remains in the fundraiser ledger, but is not a wall mention.
+const WALL_EXCLUDED_TEST_PAYMENT_ID = 8800000721520001;
 
 function clickCookieName(key: string): string {
   return `ht120_fundraiser_click_${key}`;
@@ -114,6 +116,7 @@ async function loadWallSupporters(db: ReturnType<typeof getServiceSupabase>): Pr
     const { data: payments, error: paymentError } = await db.from('next_season_bmc_payments')
       .select('payment_id,claimed_manager_id,public_name,bmc_created_at')
       .eq('refunded', false).not('claimed_manager_id', 'is', null)
+      .neq('payment_id', WALL_EXCLUDED_TEST_PAYMENT_ID)
       .not('public_name', 'is', null).not('bmc_created_at', 'is', null)
       .not('last_item_event_at', 'is', null)
       .order('bmc_created_at', { ascending: false })

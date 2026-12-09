@@ -133,12 +133,9 @@ export const SupportersWall: React.FC<SupportersWallProps> = ({ variant = 'compa
 
     void loadSupporters();
     window.addEventListener('focus', loadSupporters);
-    const shuffleFrame = requestAnimationFrame(() =>
-      setShuffleSeed(Math.floor(Math.random() * 0x1_0000_0000)));
     return () => {
       requestId += 1;
       window.removeEventListener('focus', loadSupporters);
-      cancelAnimationFrame(shuffleFrame);
     };
   }, []);
 
@@ -215,14 +212,14 @@ export const SupportersWall: React.FC<SupportersWallProps> = ({ variant = 'compa
 
       {variant === 'compact' && (
         <div className={styles.actions}>
-          <Button
+          {displayedSupporters.length > 1 && <Button
             variant="outlineWhite"
             size="sm"
-            onClick={() => setShuffleSeed(Math.floor(Math.random() * 0x1_0000_0000))}
+            onClick={() => setShuffleSeed(Math.floor(Math.random() * 0x1_0000_0000) || 1)}
             className={styles.actionBtn}
           >
             <ArrowClockwise size={18} /> {t('supportersShuffle')}
-          </Button>
+          </Button>}
           <Button
             variant="outlineWhite"
             size="sm"

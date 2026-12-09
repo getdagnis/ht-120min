@@ -120,7 +120,7 @@ const messages = {
     tinderLatestSearches: 'Latest searches:',
     tinderMock: 'Mock',
     supportersTitle: 'Wall of Honorary Mentions',
-    supportersIntro: 'Thank you for helping build the project by being an early part of it!',
+    supportersIntro: 'Thank you for helping build the project by supporting it directly!',
     supportersBadge: 'Pioneer User',
     supportersShuffle: 'Shuffle',
     supportersShowAll: 'Show All',

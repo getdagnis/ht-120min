@@ -10,27 +10,25 @@ const purchase = (managerId: number): FundraiserWallSupporter => ({
   itemKeys: ['flags'],
 });
 
-test('homepage shows five newest supporters plus one random pioneer without duplicate managers', () => {
-  const entries = selectWallEntries([7, 6, 5, 4, 3, 2, 1].map(purchase), 'compact', 12);
-  assert.equal(entries.length, 6);
-  assert.deepEqual(entries.slice(0, 5).map(({ id }) => id), ['7', '6', '5', '4', '3']);
-  assert.equal(entries[5].isPioneer, true);
-  assert.equal(new Set(entries.map(({ id }) => id)).size, 6);
+test('homepage shows at most five latest supporters and no pioneer-only users', () => {
+  const purchases = [7, 6, 5, 4, 3, 2, 1].map(purchase);
+  const entries = selectWallEntries(purchases, 'compact', 0);
+  assert.deepEqual(entries.map(({ id }) => id), ['7', '6', '5', '4', '3']);
+  assert.equal(entries.every(({ isSupporter }) => isSupporter), true);
+  const shuffled = selectWallEntries(purchases, 'compact', 12);
+  assert.deepEqual(new Set(shuffled.map(({ id }) => id)), new Set(entries.map(({ id }) => id)));
 });
 
-test('fewer than five supporters fill the homepage with distinct pioneers', () => {
+test('homepage omits pioneer-only users when fewer than five supporters exist', () => {
   const none = selectWallEntries([], 'compact', 7);
-  assert.equal(none.length, 6);
+  assert.equal(none.length, 1);
   assert.equal(none[0].id, CCALM_ID);
   assert.equal(none[0].isManualSupporter, true);
   assert.equal(none[0].isPioneer, true);
-  assert.equal(none.slice(1).every(({ isPioneer, isSupporter }) => isPioneer && !isSupporter), true);
-  assert.equal(new Set(none.map(({ id }) => id)).size, 6);
+  assert.equal(none[0].isSupporter, true);
 
-  const one = selectWallEntries([purchase(42)], 'compact', 7);
-  assert.equal(one.length, 6);
-  assert.deepEqual(one.slice(0, 2).map(({ id }) => id), ['42', CCALM_ID]);
-  assert.equal(one.slice(2).every(({ isPioneer }) => isPioneer), true);
+  const one = selectWallEntries([purchase(42)], 'compact', 0);
+  assert.deepEqual(one.map(({ id }) => id), ['42', CCALM_ID]);
 });
 
 test('full wall keeps every pioneer, deduplicates purchases and preserves dual distinctions', () => {

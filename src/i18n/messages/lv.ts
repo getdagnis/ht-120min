@@ -166,7 +166,7 @@ const messages = {
     tinderLatestSearches: 'Jaunākie meklējumi:',
     tinderMock: 'Izmēģinājums',
     supportersTitle: 'Goda siena',
-    supportersIntro: 'Paldies, ka biji viens no pirmajiem un palīdzēji šim projektam augt!',
+    supportersIntro: 'Paldies katram, kurš palīdzējis projektam augt, atbalstot to tiešā veidā!',
     supportersBadge: 'Pirmais atbalstītājs',
     supportersShuffle: 'Sajaukt',
     supportersShowAll: 'Rādīt visus',

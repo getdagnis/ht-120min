@@ -80,13 +80,5 @@ export function selectWallEntries(
   if (variant === 'full') return [...supporters, ...pioneerOnly];
 
   const selectedSupporters = supporters.slice(0, 5);
-  const selectedIds = new Set(selectedSupporters.map(({ id }) => id));
-  const supporterById = new Map(supporters.map((supporter) => [supporter.id, supporter]));
-  const availablePioneers = PIONEERS.filter(({ id }) => !selectedIds.has(id))
-    .map((pioneer): WallEntry => supporterById.get(pioneer.id) ?? ({
-      ...pioneer, isPioneer: true, isSupporter: false, isManualSupporter: false,
-      itemKeys: [], personalMessage: null,
-    }));
-  return [...selectedSupporters, ...shuffleWithSeed(availablePioneers, shuffleSeed + 1)
-    .slice(0, 6 - selectedSupporters.length)];
+  return shuffleSeed === 0 ? selectedSupporters : shuffleWithSeed(selectedSupporters, shuffleSeed);
 }
