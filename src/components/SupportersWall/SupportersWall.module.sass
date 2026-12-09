@@ -96,12 +96,20 @@
   75%
     transform: translateX(5px)
 
-.badge
+.badges
   position: absolute
   top: -12px
   left: 50%
   transform: translateX(-50%)
   z-index: 2
+  display: flex
+  flex-wrap: wrap
+  justify-content: center
+  gap: 0.25rem
+  width: max-content
+  max-width: calc(100% - 0.5rem)
+
+.badge
   font-size: 0.65rem
   font-weight: 800
   text-transform: uppercase
@@ -116,12 +124,15 @@
   box-shadow: 0 2px 8px rgba(0,0,0,0.2)
   border: 2px solid white
 
-.founding .badge
+.supporterBadge
   background: var(--orange)
   color: #29211d
 
-.pioneer .badge
+.pioneerBadge
   background: var(--tinder)
+
+.dualBadge .cardFrame
+  padding-top: 2rem
 
 .cardFrame
   border: 1px solid #eee
@@ -168,6 +179,14 @@
   line-height: 1.4
   margin: 0.5rem 0
   flex-grow: 1
+
+.loadError
+  margin: 0.75rem auto 0
+  color: white
+  text-align: center
+
+.fullPage .loadError
+  color: var(--text)
 
 .beers
   margin-top: 0.5rem

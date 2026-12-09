@@ -10,6 +10,12 @@ export const FUNDRAISER_PRODUCTS = [
 ] as const;
 
 export type FundraiserProductKey = (typeof FUNDRAISER_PRODUCTS)[number]['key'];
+export interface FundraiserWallSupporter {
+  managerId: number;
+  name: string;
+  itemKeys: FundraiserProductKey[];
+  message?: string | null;
+}
 export const FUNDRAISER_SESSION_PROMPT_KEY = 'ht120_fundraiser_prompt_session_v1';
 
 export interface FundraiserState {

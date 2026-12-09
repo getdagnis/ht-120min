@@ -2,7 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   emptyFundraiserProducts, FUNDRAISER_PRODUCTS, FUNDRAISER_STATUS, fundraiserProduct,
-  type FundraiserState,
+  type FundraiserState, type FundraiserWallSupporter,
 } from '../../../../shared/fundraiser.js';
 import { getAppSessionSecret, verifyAppSessionCookie } from './app-session.js';
 import { getServiceSupabase } from './supabase.js';
@@ -104,9 +104,63 @@ async function loadState(db: ReturnType<typeof getServiceSupabase>, managerId: n
   return { status: FUNDRAISER_STATUS, beers, hasSupported, products };
 }
 
+async function loadWallSupporters(db: ReturnType<typeof getServiceSupabase>): Promise<FundraiserWallSupporter[]> {
+  const supporters: FundraiserWallSupporter[] = [];
+  const supporterByManager = new Map<number, FundraiserWallSupporter>();
+  const pageSize = 100;
+  let offset = 0;
+
+  while (true) {
+    const { data: payments, error: paymentError } = await db.from('next_season_bmc_payments')
+      .select('payment_id,claimed_manager_id,public_name,bmc_created_at')
+      .eq('refunded', false).not('claimed_manager_id', 'is', null)
+      .not('public_name', 'is', null).not('bmc_created_at', 'is', null)
+      .not('last_item_event_at', 'is', null)
+      .order('bmc_created_at', { ascending: false })
+      .order('payment_id', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (paymentError) throw new Error('Supporter payments are unavailable.');
+    if (!payments?.length) break;
+
+    const { data: items, error: itemError } = await db.from('next_season_bmc_items')
+      .select('payment_id,item_id').in('payment_id', payments.map((payment) => payment.payment_id));
+    if (itemError) throw new Error('Supporter products are unavailable.');
+    const itemsByPayment = new Map<string, Set<number>>();
+    for (const item of items ?? []) {
+      const key = String(item.payment_id);
+      if (!itemsByPayment.has(key)) itemsByPayment.set(key, new Set());
+      itemsByPayment.get(key)?.add(Number(item.item_id));
+    }
+
+    for (const payment of payments) {
+      const managerId = Number(payment.claimed_manager_id);
+      const name = typeof payment.public_name === 'string' ? payment.public_name.trim() : '';
+      const itemIds = itemsByPayment.get(String(payment.payment_id));
+      if (!Number.isSafeInteger(managerId) || managerId <= 0 || !name || !itemIds?.size) continue;
+      const itemKeys = FUNDRAISER_PRODUCTS.filter(({ itemId }) => itemIds.has(itemId)).map(({ key }) => key);
+      if (!itemKeys.length) continue;
+      const existing = supporterByManager.get(managerId);
+      if (existing) {
+        for (const key of itemKeys) if (!existing.itemKeys.includes(key)) existing.itemKeys.push(key);
+      } else {
+        const supporter = { managerId, name, itemKeys };
+        supporterByManager.set(managerId, supporter);
+        supporters.push(supporter);
+      }
+    }
+
+    if (payments.length < pageSize) break;
+    offset += payments.length;
+  }
+  return supporters;
+}
+
 export async function handleFundraiser(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed.' });
+  if (req.query?.view === 'wall') {
+    return res.status(200).json({ supporters: await loadWallSupporters(getServiceSupabase()) });
+  }
   if (FUNDRAISER_STATUS === 'hidden') return res.status(404).json({ error: 'Fundraiser unavailable.' });
   const managerId = signedInManager(req);
   const db = getServiceSupabase();

@@ -44,6 +44,51 @@ test('all four Shop URLs and item IDs are mapped to the approved beer values', (
   ]);
 });
 
+test('wall view publishes newest attributed Shop supporters without payment details or duplicate managers', async () => {
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_SECRET_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.SUPABASE_URL = 'https://fundraiser-test.invalid';
+  process.env.SUPABASE_SECRET_KEY = 'test-service-key';
+  globalThis.fetch = async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname.endsWith('/next_season_bmc_payments')) {
+      assert.equal(url.searchParams.get('refunded'), 'eq.false');
+      assert.equal(url.searchParams.get('claimed_manager_id'), 'not.is.null');
+      assert.equal(url.searchParams.get('last_item_event_at'), 'not.is.null');
+      return Response.json([
+        { payment_id: 3, claimed_manager_id: 42, public_name: 'FlagManager', bmc_created_at: '2026-12-09T12:03:00Z' },
+        { payment_id: 2, claimed_manager_id: 43, public_name: 'GeneralManager', bmc_created_at: '2026-12-09T12:02:00Z' },
+        { payment_id: 1, claimed_manager_id: 42, public_name: 'FlagManager', bmc_created_at: '2026-12-09T12:01:00Z' },
+      ]);
+    }
+    if (url.pathname.endsWith('/next_season_bmc_items')) return Response.json([
+      { payment_id: 3, item_id: 599987 }, { payment_id: 2, item_id: 599982 },
+      { payment_id: 1, item_id: 599984 },
+    ]);
+    throw new Error(`Unexpected request: ${url.pathname}`);
+  };
+  try {
+    let response: unknown;
+    const res = {
+      setHeader: () => undefined,
+      status() { return this; },
+      json(value: unknown) { response = value; return this; },
+    } as unknown as VercelResponse;
+    await handleFundraiser({ method: 'GET', query: { view: 'wall' } } as unknown as VercelRequest, res);
+    assert.deepEqual(response, { supporters: [
+      { managerId: 42, name: 'FlagManager', itemKeys: ['flags', 'hfi'] },
+      { managerId: 43, name: 'GeneralManager', itemKeys: ['general'] },
+    ] });
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = previousKey;
+  }
+});
+
 test('fundraiser state distinguishes a verified manager from an anonymous visitor', async () => {
   const previousSecret = process.env.APP_SESSION_SECRET;
   const previousUrl = process.env.SUPABASE_URL;
