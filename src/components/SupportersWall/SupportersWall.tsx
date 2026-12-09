@@ -74,6 +74,7 @@ function isWallSupporter(value: unknown): value is FundraiserWallSupporter {
 
 export const SupportersWall: React.FC<SupportersWallProps> = ({ variant = 'compact' }) => {
   const uiText = useTranslations('PublicUI.SupportersWall');
+  const commonText = useTranslations('common');
   const router = useRouter();
   const t = useTranslations('Home');
   const { locale } = useLocale();
@@ -211,24 +212,37 @@ export const SupportersWall: React.FC<SupportersWallProps> = ({ variant = 'compa
       </div>
 
       {variant === 'compact' && (
-        <div className={styles.actions}>
-          {displayedSupporters.length > 1 && <Button
-            variant="outlineWhite"
-            size="sm"
-            onClick={() => setShuffleSeed(Math.floor(Math.random() * 0x1_0000_0000) || 1)}
-            className={styles.actionBtn}
-          >
-            <ArrowClockwise size={18} /> {t('supportersShuffle')}
-          </Button>}
-          <Button
-            variant="outlineWhite"
-            size="sm"
-            onClick={() => router.push(toLocalePath(locale, '/supporters'))}
-            className={styles.actionBtn}
-          >
-            <ArrowsOut size={18} /> {t('supportersShowAll')}
-          </Button>
-        </div>
+        <>
+          <div className={styles.actions}>
+            {displayedSupporters.length > 1 && <Button
+              variant="outlineWhite"
+              size="sm"
+              onClick={() => setShuffleSeed(Math.floor(Math.random() * 0x1_0000_0000) || 1)}
+              className={styles.actionBtn}
+            >
+              <ArrowClockwise size={18} /> {t('supportersShuffle')}
+            </Button>}
+            <Button
+              variant="outlineWhite"
+              size="sm"
+              onClick={() => router.push(toLocalePath(locale, '/supporters'))}
+              className={styles.actionBtn}
+            >
+              <ArrowsOut size={18} /> {t('supportersShowAll')}
+            </Button>
+          </div>
+          <div className={styles.tipAction}>
+            <Button
+              variant="secondaryYellow"
+              size="md"
+              className={styles.tipBtn}
+              onClick={() => window.open('https://buymeacoffee.com/dagnis', '_blank', 'noopener,noreferrer')}
+            >
+              {commonText('tipDevBeer')}
+              <span className={styles.btnBeer} aria-hidden="true">🍺</span>
+            </Button>
+          </div>
+        </>
       )}
     </div>
   );
