@@ -1118,6 +1118,16 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
       window.scrollTo({ top, behavior: 'smooth' });
     }, 80);
   };
+  useEffect(() => {
+    if (activeTab !== 'admin' || window.location.hash !== '#admin-panel-results') return;
+    const timer = window.setTimeout(() => {
+      setIsResultsCollapsed(false);
+      window.sessionStorage.setItem(`results_collapsed_${tournament.slug}`, 'false');
+      document.getElementById('admin-panel-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, tournament.slug]);
   const closeScheduleNotice = () => {
     const showMatches = scheduleNotice?.showMatches;
     setScheduleNotice(null);
@@ -2697,8 +2707,9 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
                                     <li key={season.id}>
                                       <span>
                                         Season {season.season_number} {season.status}
+                                        {season.results_incomplete ? ' · Results incomplete' : ''}
                                       </span>
-                                      {season.snapshot_json &&
+                                      {!season.results_incomplete && season.snapshot_json &&
                                         (!('version' in season.snapshot_json) ||
                                           season.snapshot_json.version !== 2) && (
                                           <Button
@@ -2735,7 +2746,9 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
                                       ` • Planned ${formatHistoryDate(currentSeason?.planned_start_slot || tournament.schedule_start_slot)}`}
                               </p>
                               <p className={adminStyles.smallNote}>
-                                {tournament.status === 'finished' && !currentSeason?.snapshot_json
+                                {tournament.status === 'finished' && currentSeason?.results_incomplete
+                                  ? 'This season closed with incomplete results. Its fixtures remain available, but a definitive History report is withheld. You can now add a new season.'
+                                  : tournament.status === 'finished' && !currentSeason?.snapshot_json
                                   ? 'This season is finished, but its History report has not been generated yet.'
                                   : tournament.status === 'finished'
                                     ? 'This season is finished and preserved in History. You can now add a new season.'
@@ -2774,7 +2787,7 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
                                     {isFinalizingSeason ? 'Finishing...' : 'Mark as finished'}
                                   </Button>
                                 )}
-                                {tournament.status === 'finished' && !currentSeason?.snapshot_json && (
+                                {tournament.status === 'finished' && !currentSeason?.results_incomplete && !currentSeason?.snapshot_json && (
                                   <Button
                                     variant="primary"
                                     size="sm"
@@ -2784,7 +2797,7 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
                                     {isFinalizingSeason ? 'Generating...' : 'Generate history report'}
                                   </Button>
                                 )}
-                                {tournament.status === 'finished' && currentSeason?.snapshot_json && (
+                                {tournament.status === 'finished' && !currentSeason?.results_incomplete && currentSeason?.snapshot_json && (
                                   <div className={adminStyles.seasonBtnContainer}>
                                     <Button
                                       variant="secondaryAction"

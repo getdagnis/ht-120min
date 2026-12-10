@@ -63,6 +63,7 @@ export interface TournamentHistorySeason {
   startedAt: string | null;
   finishedAt: string | null;
   snapshot: SeasonHistorySnapshot | null;
+  resultsIncomplete?: boolean;
 }
 
 export interface TournamentSeasonComment {
@@ -389,9 +390,10 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
   const standingsText = useTranslations('PublicUI.StandingsView');
   const yearbookRef = useRef<HTMLElement | null>(null);
   const finishedSeasons = useMemo(
-    () => seasons.filter((season) => season.status === 'finished' && season.snapshot),
+    () => seasons.filter((season) => season.status === 'finished' && !season.resultsIncomplete && season.snapshot),
     [seasons],
   );
+  const incompleteSelected = seasons.find((season) => season.seasonNumber === selectedSeasonNumber && season.resultsIncomplete);
   const selectedSeason =
     finishedSeasons.find((season) => season.seasonNumber === selectedSeasonNumber) || finishedSeasons.at(-1) || null;
   const selectedSeasonId = selectedSeason?.id ?? null;
@@ -480,10 +482,18 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
     }
   }, [commentDrafts, currentHtUserId, loadedCommentDraftStorageKey, selectedSeason]);
 
+  if (incompleteSelected) {
+    return <div className={styles.emptyHistoryReport}>
+      <p>Season {incompleteSelected.seasonNumber} closed with incomplete results. Its fixtures remain available in the Fixtures tab. Definitive standings and a History report have not been published.</p>
+      {finishedSeasons.map((season) => <Button key={season.id} size="sm"
+        onClick={() => onSelectSeason?.(season.seasonNumber)}>View Season {season.seasonNumber} report</Button>)}
+    </div>;
+  }
+
   if (finishedSeasons.length === 0 || !selectedSeason || !snapshot) {
     const finishedSeasonWithoutReport = [...seasons]
       .reverse()
-      .find((season) => season.status === 'finished' && !season.snapshot);
+      .find((season) => season.status === 'finished' && !season.snapshot && !season.resultsIncomplete);
 
     if (finishedSeasonWithoutReport) {
       return (
@@ -806,7 +816,7 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
     <div className={styles.history}>
       <div className={styles.seasonSelector} aria-label={uiText('tournamentSeasons')}>
         {seasons.map((season) => {
-          const selectable = season.status === 'finished' && !!season.snapshot;
+          const selectable = season.status === 'finished' && !season.resultsIncomplete && !!season.snapshot;
           return (
             <div key={season.id} className={styles.seasonSelectorItem}>
               <button
@@ -816,9 +826,8 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
                 onClick={() => selectable && onSelectSeason?.(season.seasonNumber)}
               >
                 <strong>{uiText('season')} {season.seasonNumber} {uiText('report')}</strong>
-                <span>
-                  {season.status === 'finished' ? `Finished ${formatDate(season.finishedAt) || ''}` : uiText('upcoming')}
-                </span>
+                <span>{season.resultsIncomplete ? 'Results incomplete' : season.status === 'finished'
+                  ? `Finished ${formatDate(season.finishedAt) || ''}` : uiText('upcoming')}</span>
               </button>
               {season.id === selectedSeason.id && snapshot && (
                 <button

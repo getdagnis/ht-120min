@@ -118,7 +118,7 @@ export async function buildTournamentInitialData(tournament: Record<string, unkn
         .eq('tournament_id', tournamentId)
         .eq('season_number', seasonNumber)
         .order('round_number', { ascending: true })),
-      query('tournament_seasons', () => supabase.from('tournament_seasons').select('id,tournament_id,season_number,status,planned_start_slot,started_at,finished_at,champion_team_id,champion_decided_at,created_at,updated_at').eq('tournament_id', tournamentId).order('season_number', { ascending: true })),
+      query('tournament_seasons', () => supabase.from('tournament_seasons').select('id,tournament_id,season_number,status,planned_start_slot,started_at,finished_at,results_incomplete,champion_team_id,champion_decided_at,created_at,updated_at').eq('tournament_id', tournamentId).order('season_number', { ascending: true })),
       query('fixture_warnings', () => supabase.from('fixture_warnings').select('id,tournament_id,round_id,team_id,type,reason,active,created_at').eq('tournament_id', tournamentId)),
       query('tournament_announcements', () => supabase.from('tournament_announcements').select('id,tournament_id,content,template_key,visibility,source,is_active,created_at,hidden_at').eq('visibility', 'public').eq('is_active', true).eq('tournament_id', tournamentId).order('created_at', { ascending: false })),
       organizerId
@@ -349,12 +349,12 @@ export async function loadTournamentSeasonPublicData(slug: string, seasonNumber:
   return unstable_cache(async () => {
     const supabase = getPublicSupabase();
     if (!supabase) throw new Error('Public Supabase configuration missing.');
-    const { data, error } = await supabase.from('tournament_seasons').select('id,season_number,snapshot_json,fixtures_snapshot_json')
+    const { data, error } = await supabase.from('tournament_seasons').select('id,season_number,results_incomplete,snapshot_json,fixtures_snapshot_json')
       .eq('tournament_id', String(tournament.id)).eq('season_number', seasonNumber).maybeSingle();
     if (error) throw error;
     if (!data) return null;
     const { snapshot_json, fixtures_snapshot_json } = projectPublicSeason(data);
-    return { id: data.id, season_number: data.season_number, snapshot_json, fixtures_snapshot_json };
+    return { id: data.id, season_number: data.season_number, results_incomplete: data.results_incomplete, snapshot_json, fixtures_snapshot_json };
   }, ['tournament-history-public-v1', String(tournament.id), String(seasonNumber)], {
     revalidate: TOURNAMENT_CACHE_SECONDS,
     tags: [tournamentCacheTag(String(tournament.id)), tournamentSlugCacheTag(slug)],

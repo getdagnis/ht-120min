@@ -16,4 +16,9 @@ test('public projection preserves performance and statistics without mutating re
   const history = projectPublicSeason({ snapshot_json: summary, fixtures_snapshot_json: { rounds: [{ matches: [match] }] } });
   assert.deepEqual(history.snapshot_json, summary);
   assert.equal('result' in history.fixtures_snapshot_json.rounds[0].matches[0].match_event_details, false);
+  const incomplete = projectPublicSeason({ results_incomplete: true, snapshot_json: summary,
+    fixtures_snapshot_json: { rounds: [{ matches: [{ ...match, completed: false, status: 'arranged' }] }] } });
+  assert.equal(incomplete.snapshot_json, null);
+  assert.equal(incomplete.fixtures_snapshot_json.rounds[0].matches[0].status, 'arranged');
+  assert.deepEqual(summary.standings, [{ teamId: 'a' }]);
 });

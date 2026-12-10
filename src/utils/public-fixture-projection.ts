@@ -21,7 +21,7 @@ export function projectPublicFixture<T extends Record<string, unknown>>(fixture:
 
 export function projectPublicSeason<T extends Record<string, unknown>>(season: T): T {
   const snapshot = season.fixtures_snapshot_json as { rounds?: Array<Record<string, unknown> & { matches?: Record<string, unknown>[] }> } | null;
-  return { ...season, fixtures_snapshot_json: snapshot ? {
+  return { ...season, snapshot_json: season.results_incomplete ? null : season.snapshot_json, fixtures_snapshot_json: snapshot ? {
     ...snapshot, rounds: snapshot.rounds?.map((round) => ({ ...round, matches: round.matches?.map(projectPublicFixture) })),
   } : null };
 }

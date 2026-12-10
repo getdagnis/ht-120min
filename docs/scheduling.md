@@ -454,3 +454,24 @@ Unscored organizer rounds do not participate in progression or qualification.
 Migration `168_unlinked_matches_resolve_rounds.sql` and the matching service
 change are prepared locally; Supabase application and live tournament behavior
 remain unverified.
+
+## Overdue season closure
+
+The organizer's **Mark as finished** action refreshes outstanding linked CHPP
+results, then retries existing length-round progression. If regular rounds remain
+unresolved, it lists the fixtures and links to Edit Results. The organizer may
+explicitly close an overdue season with incomplete results only when no counted
+round or fixture has a future known date, no linked fixture is within four hours
+of its latest known kickoff, and no championship decision remains. An old
+`ongoing` label alone is not proof of a live match; recovery is attempted first.
+The server checks these conditions immediately before the atomic closure.
+
+Migration `174_incomplete_season_closure.sql` adds the authoritative
+`tournament_seasons.results_incomplete` flag and service-only closure RPC.
+Incomplete closure clears any existing standings report in that transaction.
+The next-season flow archives factual fixtures but does not publish an
+incomplete standings or History report. Historical fixtures remain visible;
+historical standings and report actions respect the flag. This path does not
+fabricate match results, classify linked fixtures as unplayed, or install an
+unattended synchronization worker. Migration 174 and live behavior are prepared
+locally only; apply the migration before deploying the matching application.

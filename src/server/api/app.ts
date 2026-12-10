@@ -96,6 +96,7 @@ import type { MatchEventDetails } from '../../../shared/match-events.js';
 import type { PersistedScoringMode } from '../../../shared/scoring-profile.js';
 import type { SeasonFixturesSnapshot } from '../../utils/season-fixtures.js';
 import { buildLengthScheduleDraft, serializeLengthScheduleDraft } from '../../utils/length-schedule.js';
+import { reviewSeasonClosure, type SeasonClosureRound } from '../../utils/season-closure.js';
 import { buildFlagHuntersLengthScheduleDraft } from './_lib/flag-hunters-schedule.js';
 import { loadPairingPreferences } from './_lib/pairing-preferences.js';
 import { futureFlagOpening } from './_lib/flag-opening.js';
@@ -1034,6 +1035,63 @@ async function handleStartTournamentSeason(req: VercelRequest, res: VercelRespon
   });
   if (error) return res.status(409).json({ error: error.message });
   return res.status(200).json({ season: data?.season, droppedTeams: data?.dropped_teams ?? [], tournamentIds: data?.tournament_ids ?? [tournamentId] });
+}
+
+async function handleFinishTournamentSeason(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+  const tournamentId = readString(req.body?.tournamentId);
+  const seasonNumber = Number(req.body?.seasonNumber);
+  const action = req.body?.action;
+  if (!tournamentId || !UUID_PATTERN.test(tournamentId) || !Number.isSafeInteger(seasonNumber) || seasonNumber < 1 ||
+    !['recover', 'finish'].includes(action) || (action === 'finish' && typeof req.body?.allowIncomplete !== 'boolean')) {
+    return res.status(400).json({ error: 'Invalid season closure request.' });
+  }
+  if (!(await requireLifecycleAccess(req, res, tournamentId))) return;
+  const db = getServiceSupabase();
+  if (action === 'finish') {
+    const { data, error } = await db.rpc('finish_tournament_season', {
+      p_tournament_id: tournamentId,
+      p_season_number: seasonNumber,
+      p_allow_incomplete: req.body.allowIncomplete,
+    });
+    if (error) return res.status(['22023', '55000', 'P0002'].includes(error.code || '') ? 409 : 500)
+      .json({ error: error.message });
+    return res.status(200).json({ season: data });
+  }
+
+  const [{ data: tournament, error: tournamentError }, { data: season, error: seasonError }] = await Promise.all([
+    db.from('tournaments').select('id,season,status,schedule_mode').eq('id', tournamentId).maybeSingle(),
+    db.from('tournament_seasons').select('id,status,champion_team_id').eq('tournament_id', tournamentId)
+      .eq('season_number', seasonNumber).maybeSingle(),
+  ]);
+  if (tournamentError || seasonError) return res.status(500).json({ error: 'Could not inspect the season.' });
+  if (!tournament || !season || Number(tournament.season) !== seasonNumber || season.status !== 'ongoing') {
+    return res.status(409).json({ error: 'The current season changed. Refresh and try again.' });
+  }
+
+  let recoveryError: string | null = null;
+  if (tournament.schedule_mode === 'length') {
+    const { count, error: countError } = await db.from('rounds').select('id', { count: 'exact', head: true })
+      .eq('tournament_id', tournamentId).eq('season_number', seasonNumber).eq('is_unscored', false);
+    if (countError) return res.status(500).json({ error: 'Could not inspect the season rounds.' });
+    try {
+      for (let attempt = 0; attempt < Math.min(count || 0, 100); attempt += 1) {
+        const progress = await progressLengthSchedule(db, tournamentId, seasonNumber);
+        if (!progress.advanced) break;
+      }
+    } catch (error) {
+      recoveryError = error instanceof Error ? error.message : 'Round progression failed.';
+    }
+  }
+
+  const { data: rounds, error: roundsError } = await db.from('rounds')
+    .select('id,round_number,phase,phase_status,is_unscored,reserved_slot_date,matches(id,home_team_id,away_team_id,ht_match_id,completed,status,schedule_resolution,scheduled_for,chpp_match_date)')
+    .eq('tournament_id', tournamentId).eq('season_number', seasonNumber).order('round_number');
+  if (roundsError) return res.status(500).json({ error: 'Could not inspect the season rounds.' });
+  const review = tournament.schedule_mode === 'length'
+    ? reviewSeasonClosure((rounds || []) as unknown as SeasonClosureRound[], season.champion_team_id, Date.now())
+    : { issues: [], canFinishNormally: true, canFinishIncomplete: false, championshipBlocked: false, futureOrLive: false };
+  return res.status(200).json({ ...review, recoveryError });
 }
 
 async function handleResetSeasonToPlanning(req: VercelRequest, res: VercelResponse) {
@@ -3432,11 +3490,12 @@ async function handleHistory(req: VercelRequest, res: VercelResponse) {
 
   const { data: season, error: seasonError } = await supabase
     .from('tournament_seasons')
-    .select('id, tournament_id, status, snapshot_json')
+    .select('id, tournament_id, status, results_incomplete, snapshot_json')
     .eq('id', seasonId)
     .single();
   if (seasonError || !season) return res.status(404).json({ error: 'Season not found.' });
   if (season.status !== 'finished') return res.status(409).json({ error: 'Season comments open after the season is finished.' });
+  if (season.results_incomplete) return res.status(409).json({ error: 'This season has no published History report.' });
 
   const participant = findSeasonParticipant(season.snapshot_json, teamId);
   if (!participant) return res.status(403).json({ error: 'Only this season’s team owner can leave its final comment.' });
@@ -4229,6 +4288,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return await handleCreationRoster(req, res);
       case 'start-tournament-season':
         return await handleStartTournamentSeason(req, res);
+      case 'finish-tournament-season':
+        return await handleFinishTournamentSeason(req, res);
       case 'reset-season-to-planning':
         return await handleResetSeasonToPlanning(req, res);
       case 'archive-tournament':
