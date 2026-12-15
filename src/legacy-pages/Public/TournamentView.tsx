@@ -44,18 +44,8 @@ import { isFixtureMisarranged } from '../../utils/fixture-status';
 import { isAppg120ScoringMode } from '../../../shared/scoring-profile';
 import { ScoringHelp } from '../../components/TournamentTabs/ScoringHelp';
 import type { SeasonSlotAssignment, TeamStanding, Team as StandingTeam } from '../../utils/standings';
-import {
-  buildSeasonHistorySnapshot,
-  resolveSeasonFinishedAt,
-  resolveSeasonStartedAt,
-  type SeasonHistorySnapshot,
-  type SeasonHistoryMatch,
-} from '../../utils/season-history';
-import {
-  buildSeasonFixturesSnapshot,
-  isMissingMatchEventDetails,
-  type SeasonFixturesSnapshot,
-} from '../../utils/season-fixtures';
+import type { SeasonHistorySnapshot } from '../../utils/season-history';
+import type { SeasonFixturesSnapshot } from '../../utils/season-fixtures';
 import {
   getCompatibleLeagueRestrictionOptions,
   teamMatchesCountryLimit,
@@ -407,7 +397,6 @@ export interface Team {
   league_id?: number | null;
   gender_id?: number | null;
   join_story?: TournamentJoinStory | null;
-  reapply_season_number?: number | null;
   reserve_active?: boolean;
   actively_waiting?: boolean;
   lobby_status?: import('../../utils/team-state').LobbyStatus;
@@ -508,8 +497,8 @@ export interface TournamentSeason {
   planned_start_slot: string | null;
   started_at: string | null;
   finished_at: string | null;
+  has_report?: boolean;
   snapshot_json: SeasonHistorySnapshot | null;
-  results_incomplete?: boolean;
   fixtures_snapshot_json?: SeasonFixturesSnapshot | null;
   champion_team_id?: string | null;
   champion_decided_at?: string | null;
@@ -598,35 +587,6 @@ function normalizeMatchTeamRelation(value: unknown): MatchWithTeams['home_team']
     ...(typeof team.league_level === 'number' || team.league_level === null ? { league_level: team.league_level } : {}),
     ...(typeof team.manager_name === 'string' ? { manager_name: team.manager_name } : {}),
     ...(typeof team.hattrick_user_id === 'number' ? { hattrick_user_id: team.hattrick_user_id } : {}),
-  };
-}
-
-function toSeasonHistoryMatch(match: MatchWithTeams, roundNumber?: number): SeasonHistoryMatch {
-  return {
-    id: match.id,
-    roundNumber,
-    scheduledFor: match.chpp_match_date || match.scheduled_for || match.match_date?.toISOString() || null,
-    homeTeamName: match.home_team?.name || null,
-    awayTeamName: match.away_team?.name || null,
-    home_team_id: match.home_team_id,
-    away_team_id: match.away_team_id,
-    home_slot_id: match.home_slot_id,
-    away_slot_id: match.away_slot_id,
-    home_goals: match.home_goals,
-    away_goals: match.away_goals,
-    completed: match.completed,
-    went_120: match.went_120,
-    total_minutes: match.total_minutes,
-    appg_outcome: match.appg_outcome,
-    penalty_shootout_home_goals: match.penalty_shootout_home_goals,
-    penalty_shootout_away_goals: match.penalty_shootout_away_goals,
-    home_yellow_cards: match.home_yellow_cards,
-    home_red_cards: match.home_red_cards,
-    home_injuries: match.home_injuries,
-    away_yellow_cards: match.away_yellow_cards,
-    away_red_cards: match.away_red_cards,
-    away_injuries: match.away_injuries,
-    match_event_details: match.match_event_details,
   };
 }
 
@@ -864,14 +824,6 @@ export const TournamentView: React.FC<{
   const [isAddingSeason, setIsAddingSeason] = useState(false);
   const [rebuildingSeasonNumber, setRebuildingSeasonNumber] = useState<number | null>(null);
   const [isFinalizingSeason, setIsFinalizingSeason] = useState(false);
-  const [seasonClosureReview, setSeasonClosureReview] = useState<{
-    issues: Array<{ roundNumber: number; matchId: string | null; reason: string }>;
-    canFinishNormally: boolean;
-    canFinishIncomplete: boolean;
-    championshipBlocked: boolean;
-    futureOrLive: boolean;
-    recoveryError: string | null;
-  } | null>(null);
   const [isStandingsSeasonMenuOpen, setIsStandingsSeasonMenuOpen] = useState(false);
   const standingsSeasonMenuRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1196,7 +1148,7 @@ export const TournamentView: React.FC<{
   const latestPublishedHistorySeason = useMemo(
     () =>
       [...seasons]
-        .filter((season) => season.status === 'finished' && !season.results_incomplete && season.snapshot_json)
+        .filter((season) => season.status === 'finished' && season.snapshot_json)
         .sort((a, b) => b.season_number - a.season_number)[0] || null,
     [seasons],
   );
@@ -1589,7 +1541,6 @@ export const TournamentView: React.FC<{
   }, []);
   const [quickDescription, setQuickDescription] = useState('');
   const [isJoinedNoticeDismissed, setIsJoinedNoticeDismissed] = useState(false);
-  const [withdrawingPendingTeamId, setWithdrawingPendingTeamId] = useState<string | null>(null);
   const storedJoinedNoticeDismissed = useHydratedLocalStorage(slug ? `joined_notice_dismissed_${slug}` : '');
 
   const regenerateDescription = (isQuick: boolean) => {
@@ -2372,11 +2323,10 @@ export const TournamentView: React.FC<{
       setShowTeamModal(true);
       setModalLoading(true);
       setIsConnecting(false);
-      console.log('TournamentView Querying Selection Token:', token);
 
       const { data, error } = await supabase
         .from('oauth_temp_sessions')
-        .select('*')
+        .select('id,tournament_id,selection_token,manager_name,hattrick_user_id,teams_json')
         .eq('selection_token', token)
         .single();
 
@@ -2428,6 +2378,7 @@ export const TournamentView: React.FC<{
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           selection_token: pendingJoinData.selection_token,
+          season_number: tournament?.season,
           team_id: team.teamId,
           team_name: team.teamName,
         }),
@@ -2451,6 +2402,7 @@ export const TournamentView: React.FC<{
       setPendingJoinData(null);
       await fetchData({
         showLoader: false,
+        fresh: true,
         invalidate: response.headers.get('X-Tournament-Cache') === 'invalidation-failed',
       });
     } catch (err) {
@@ -2493,8 +2445,8 @@ export const TournamentView: React.FC<{
     if (!tournament) return { disabled: true, status: 'Tournament details are unavailable.', statusDanger: true };
     const allowAdminBypass = isSiteAdmin && !(tournament.schedule_mode === 'length' && isGenerated);
     const existingTeam = teams.find((row) => row.ht_team_id === team.teamId);
-    if (existingTeam && isWaitingTeam(existingTeam)) {
-      return { disabled: true, statusDanger: false, status: uiText('pendingNextRoundNotice') };
+    if (existingTeam && (isCurrentParticipantTeam(existingTeam) || (isWaitingTeam(existingTeam) && existingTeam.actively_waiting))) {
+      return { disabled: true, statusDanger: false, status: existingTeam.active ? 'Already joined' : uiText('pendingNextRoundNotice') };
     }
     if (!allowAdminBypass && !teamMatchesCategory(team, tournament.league_category)) {
       return {
@@ -2598,6 +2550,7 @@ export const TournamentView: React.FC<{
       storedPassword === tournament.admin_password
     ) {
       const timer = setTimeout(() => {
+        setPassword(storedPassword);
         setIsAdminAuthenticated(true);
         setAdminAuthSource('legacy_password');
         setAdminAuthError(false);
@@ -3610,202 +3563,50 @@ export const TournamentView: React.FC<{
     await updateTournamentLifecycleStatus(nextStatus);
   };
 
-  const buildCurrentSeasonSnapshot = useCallback(() => {
-    if (!tournament) return null;
-    return buildSeasonHistorySnapshot(
-      teams.map((team) => toStandingTeam(team)),
-      rounds
-        .filter((round) => round.phase !== 'postseason' && !round.is_unscored)
-        .flatMap((round) => round.matches.map((match) => toSeasonHistoryMatch(match, round.round_number))),
-      tournament.scoring_mode as any,
-      seasonSlots,
-      seasonSlotAssignments,
-    );
-  }, [rounds, seasonSlots, seasonSlotAssignments, teams, tournament]);
-
-  const buildCurrentSeasonFixturesArchive = useCallback(() => {
-    if (!tournament) return null;
-    return buildSeasonFixturesSnapshot(tournament.season || 1, rounds);
-  }, [rounds, tournament]);
-
-  const persistCurrentSeasonHistory = useCallback(async () => {
-    if (!tournament) throw new Error('Tournament is not available.');
-    const currentSeasonNumber = tournament.season || 1;
-    const existingSeason = seasons.find((season) => season.season_number === currentSeasonNumber);
-    if (existingSeason?.results_incomplete) {
-      throw new Error('This season has incomplete results. Its standings report cannot be published.');
-    }
-    const snapshot = existingSeason?.snapshot_json || buildCurrentSeasonSnapshot();
-    if (!snapshot) throw new Error('Season history could not be generated.');
-    const fixturesSnapshot =
-      existingSeason?.fixtures_snapshot_json && !isMissingMatchEventDetails(existingSeason.fixtures_snapshot_json)
-        ? existingSeason.fixtures_snapshot_json
-        : buildCurrentSeasonFixturesArchive();
-    if (!fixturesSnapshot) throw new Error('Season fixtures could not be archived.');
-
-    const now = new Date().toISOString();
-    const finishedAt = resolveSeasonFinishedAt(
-      rounds
-        .filter((round) => !round.is_unscored)
-        .flatMap((round) => round.matches.map((match) => toSeasonHistoryMatch(match, round.round_number))),
-      existingSeason?.finished_at || now,
-    );
-    const startedAt = resolveSeasonStartedAt(
-      rounds
-        .filter((round) => !round.is_unscored)
-        .flatMap((round) => round.matches.map((match) => toSeasonHistoryMatch(match, round.round_number))),
-      existingSeason?.started_at || tournament.schedule_generated_at || null,
-    );
-    const { data, error } = await supabase
-      .from('tournament_seasons')
-      .upsert(
-        {
-          tournament_id: tournament.id,
-          season_number: currentSeasonNumber,
-          status: 'finished',
-          planned_start_slot: tournament.schedule_start_slot,
-          started_at: startedAt,
-          finished_at: finishedAt,
-          snapshot_json: snapshot,
-          fixtures_snapshot_json: fixturesSnapshot,
-          updated_at: now,
-        },
-        { onConflict: 'tournament_id,season_number' },
-      )
-      .select('*')
-      .single();
-
-    if (error) throw error;
-    await invalidateAfterEdit();
-    if (data) {
-      setSeasons((current) => {
-        const withoutCurrent = current.filter((season) => season.season_number !== currentSeasonNumber);
-        return [...withoutCurrent, data as TournamentSeason].sort((a, b) => a.season_number - b.season_number);
-      });
-    }
-
-    return snapshot;
-  }, [buildCurrentSeasonFixturesArchive, buildCurrentSeasonSnapshot, rounds, seasons, tournament, invalidateAfterEdit]);
-
-  const handleGenerateHistoryReport = async () => {
-    if (!tournament || isFinalizingSeason) return;
-    if (currentSeason?.results_incomplete) return;
-    setIsFinalizingSeason(true);
+  const updateHistory = async (season: TournamentSeason, action: 'generate' | 'clear') => {
+    if (!tournament || isFinalizingSeason || rebuildingSeasonNumber !== null) return;
+    if (action === 'clear' && !window.confirm(
+      `Clear the Season ${season.season_number} History report? The fixtures and results will be kept.`,
+    )) return;
+    setRebuildingSeasonNumber(season.season_number);
     try {
-      await persistCurrentSeasonHistory();
-    } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not generate the season history report.');
-    } finally {
-      setIsFinalizingSeason(false);
-    }
-  };
-
-  const handleClearHistoryReport = async () => {
-    if (!tournament || !currentSeason || isFinalizingSeason) return;
-    const confirmed = window.confirm(
-      `Clear the Season ${currentSeason.season_number} history report?\n\nThis removes the published report so you can correct the underlying results and generate it again.`,
-    );
-    if (!confirmed) return;
-
-    setIsFinalizingSeason(true);
-    try {
-      const { data, error } = await supabase
-        .from('tournament_seasons')
-        .update({ snapshot_json: null, updated_at: new Date().toISOString() })
-        .eq('id', currentSeason.id)
-        .select('*')
-        .single();
-      if (error) throw error;
-
-      const { error: dismissalError } = await supabase
-        .from('tournament_announcement_dismissals')
-        .delete()
-        .eq('tournament_id', tournament.id)
-        .in('notice_key', [
-          `history-report-dismissed:${currentSeason.id}`,
-          `history-report-viewed:${currentSeason.id}`,
-        ]);
-      await invalidateAfterEdit();
-      if (dismissalError) throw dismissalError;
-
-      localStorage.removeItem(getHistoryReportNoticeStorageKey(currentSeason.id));
-      if (data) {
-        setSeasons((current) =>
-          current.map((season) => (season.id === currentSeason.id ? (data as TournamentSeason) : season)),
-        );
-      }
-    } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not clear the season history report.');
-    } finally {
-      setIsFinalizingSeason(false);
-    }
-  };
-
-  const completeSeason = async (allowIncomplete: boolean) => {
-    if (!tournament) return;
-    const confirmed = window.confirm(allowIncomplete
-      ? `Finish Season ${tournament.season} with incomplete results?\n\nMissing results will remain missing. The fixture archive will stay available, but standings and the History report will not be published. This lets you start the next season.`
-      : `Finish Season ${tournament.season}?\n\nThis closes the season and allows participating teams to join other tournaments. You can generate its History report separately afterwards.`);
-    if (!confirmed) return;
-    setIsFinalizingSeason(true);
-    try {
-      const response = await fetch('/api/app?route=finish-tournament-season', {
+      const response = await fetch('/api/app?route=season-report', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tournamentId: tournament.id, seasonNumber: tournament.season || 1,
-          action: 'finish', allowIncomplete, adminPassword: adminAuthSource === 'legacy_password' ? password : undefined }),
+        body: JSON.stringify({ tournamentId: tournament.id, seasonNumber: season.season_number,
+          action, adminPassword: adminAuthSource === 'legacy_password' ? password : undefined }),
       });
-      const result = await response.json() as { season?: TournamentSeason; error?: string };
-      if (!response.ok || !result.season) throw new Error(result.error || 'Could not finish this season.');
-      await invalidateAfterEdit();
-      setSeasons((current) => current.map((season) =>
-        season.season_number === result.season!.season_number ? result.season! : season));
-      setTournament((current) => (current ? { ...current, status: 'finished' } : current));
-      setSeasonClosureReview(null);
+      const result = await response.json() as { snapshot: SeasonHistorySnapshot | null; error?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not update the History report.');
+      setSeasons((current) => current.map((entry) => entry.id === season.id
+        ? { ...entry, snapshot_json: result.snapshot, has_report: Boolean(result.snapshot) }
+        : entry));
+      if (action === 'clear') localStorage.removeItem(getHistoryReportNoticeStorageKey(season.id));
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not finish this season.');
+      alert(error instanceof Error ? error.message : 'Could not update the History report.');
     } finally {
-      setIsFinalizingSeason(false);
+      setRebuildingSeasonNumber(null);
     }
   };
+
+  const handleGenerateHistoryReport = () => currentSeason && updateHistory(currentSeason, 'generate');
+  const handleClearHistoryReport = (season = currentSeason) => season && updateHistory(season, 'clear');
 
   const handleFinishSeason = async () => {
-    if (!tournament || isFinalizingSeason) return;
+    if (!tournament || isFinalizingSeason || !currentSeason) return;
+    if (!window.confirm(`Finish Season ${currentSeason.season_number}? Missing results will stay blank. You can generate History separately.`)) return;
     setIsFinalizingSeason(true);
     try {
-      let syncError: string | null = null;
-      if (tournament.schedule_mode === 'length') {
-        const ids = [...new Set(allMatches
-          .filter((match) => match.ht_match_id && !match.completed && match.status !== 'finished')
-          .map((match) => match.ht_match_id as number))];
-        for (const batch of getLiveMatchBatches(ids)) {
-          try {
-            const response = await fetch(`/api/chpp/live-matches?tournament_id=${tournament.id}&match_ids=${batch.join(',')}`);
-            if (!response.ok) syncError = 'Some Hattrick results could not be refreshed.';
-          } catch {
-            syncError = 'Some Hattrick results could not be refreshed.';
-          }
-        }
-      }
       const response = await fetch('/api/app?route=finish-tournament-season', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tournamentId: tournament.id, seasonNumber: tournament.season || 1,
-          action: 'recover', adminPassword: adminAuthSource === 'legacy_password' ? password : undefined }),
+        body: JSON.stringify({ tournamentId: tournament.id, seasonNumber: currentSeason.season_number,
+          adminPassword: adminAuthSource === 'legacy_password' ? password : undefined }),
       });
-      const result = await response.json() as NonNullable<typeof seasonClosureReview> & { error?: string };
-      if (!response.ok) throw new Error(result.error || 'Could not review this season.');
-      try {
-        await fetchData({ showLoader: false, invalidate: true, fresh: true });
-      } catch {
-        syncError = 'The page could not reload all fixtures. The closure review uses fresh server data.';
-      }
-      if (result.canFinishNormally) {
-        setIsFinalizingSeason(false);
-        await completeSeason(false);
-      } else {
-        setSeasonClosureReview({ ...result, recoveryError: result.recoveryError || syncError });
-      }
+      const result = await response.json() as { season: TournamentSeason; error?: string };
+      if (!response.ok || !result.season) throw new Error(result.error || 'Could not finish this season.');
+      setSeasons((current) => current.map((season) => season.id === result.season.id ? result.season : season));
+      setTournament((current) => current ? { ...current, status: 'finished' } : current);
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not review this season.');
+      alert(error instanceof Error ? error.message : 'Could not finish this season.');
     } finally {
       setIsFinalizingSeason(false);
     }
@@ -3929,93 +3730,7 @@ export const TournamentView: React.FC<{
     }
   };
 
-  const handleRebuildSeasonSnapshot = async (season: TournamentSeason) => {
-    if (season.results_incomplete) {
-      alert('This season has incomplete results. Its standings report cannot be published.');
-      return;
-    }
-    if (!tournament || rebuildingSeasonNumber !== null) return;
-    setRebuildingSeasonNumber(season.season_number);
-    try {
-      const { data: seasonRounds, error: roundsError } = await supabase
-        .from('rounds')
-        .select(PUBLIC_ROUND_FIELDS)
-        .eq('tournament_id', tournament.id)
-        .eq('season_number', season.season_number)
-        .order('round_number', { ascending: true });
-      if (roundsError) throw roundsError;
-      if (!seasonRounds?.length) throw new Error('No retained rounds were found for this season.');
-
-      const { data: seasonMatches, error: matchesError } = await supabase
-        .from('matches')
-        .select('*')
-        .in(
-          'round_id',
-          seasonRounds.map((round) => round.id),
-        );
-      if (matchesError) throw matchesError;
-
-      const roundNumberById = new Map(seasonRounds.map((round) => [round.id, round.round_number]));
-      const countedRoundIds = new Set(seasonRounds.filter((round) => !round.is_unscored).map((round) => round.id));
-      const matches = ((seasonMatches || []) as MatchWithTeams[]).filter((match) =>
-        countedRoundIds.has(match.round_id),
-      );
-      const historicalTeamIds = new Set(
-        [
-          ...matches.flatMap((match) => [match.home_team_id, match.away_team_id]),
-          ...(season.snapshot_json?.standings || []).map((standing) => standing.teamId),
-        ].filter((teamId): teamId is string => !!teamId),
-      );
-      const historicalSlots =
-        tournament.scoring_mode === 'average120'
-          ? await supabase
-              .from('tournament_season_slots')
-              .select('id,current_team_id')
-              .eq('tournament_season_id', season.id)
-          : null;
-      if (historicalSlots?.error) throw historicalSlots.error;
-      const historicalSlotIds = (historicalSlots?.data || []).map((slot) => slot.id);
-      const historicalAssignments = historicalSlotIds.length
-        ? await supabase
-            .from('tournament_season_slot_assignments')
-            .select('*')
-            .in('tournament_season_slot_id', historicalSlotIds)
-        : null;
-      if (historicalAssignments?.error) throw historicalAssignments.error;
-      for (const slot of historicalSlots?.data || []) {
-        if (slot.current_team_id) historicalTeamIds.add(slot.current_team_id);
-      }
-      const historicalTeams = teams
-        .filter((team) => historicalTeamIds.has(team.id))
-        .map((team) => toStandingTeam({ ...team, active: true }));
-      const snapshot = buildSeasonHistorySnapshot(
-        historicalTeams,
-        matches.map((match) => toSeasonHistoryMatch(match, roundNumberById.get(match.round_id))),
-        tournament.scoring_mode as any,
-        historicalSlots?.data || [],
-        (historicalAssignments?.data || []) as SeasonSlotAssignment[],
-      );
-      const updatedAt = new Date().toISOString();
-      const { data: updatedSeason, error: updateError } = await supabase
-        .from('tournament_seasons')
-        .update({ snapshot_json: snapshot, updated_at: updatedAt })
-        .eq('id', season.id)
-        .select('*')
-        .single();
-      if (updateError) throw updateError;
-      await invalidateAfterEdit();
-
-      setSeasons((current) =>
-        current.map((item) => (item.id === season.id ? (updatedSeason as TournamentSeason) : item)),
-      );
-    } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not rebuild this season archive.');
-    } finally {
-      setRebuildingSeasonNumber(null);
-    }
-  };
-
-  const handleStartNewSeason = async (mode: 'auto' | 'open') => {
+  const handleStartNewSeason = async () => {
     if (!tournament || isAddingSeason) return;
     if (tournament.status !== 'finished') {
       alert('A new season can only be added after the current season is finished.');
@@ -4023,18 +3738,15 @@ export const TournamentView: React.FC<{
     }
     const nextSeasonNumber = (tournament.season || 1) + 1;
     const confirmed = await confirm({
-      title: lifecycleText(mode === 'auto' ? 'autoStartSeason' : 'planNextSeason', { season: nextSeasonNumber }),
-      message: lifecycleText(mode === 'auto' ? 'autoStartNextSeasonWarning' : 'planNextSeasonWarning'),
-      confirmLabel: lifecycleText(mode === 'auto' ? 'autoStartSeason' : 'planNextSeason', { season: nextSeasonNumber }),
+      title: lifecycleText('planNextSeason', { season: nextSeasonNumber }),
+      message: lifecycleText('planNextSeasonWarning'),
+      confirmLabel: lifecycleText('planNextSeason', { season: nextSeasonNumber }),
       cancelLabel: uiText('cancel'),
     });
     if (!confirmed) return;
 
     setIsAddingSeason(true);
     try {
-      if (!currentSeason?.results_incomplete) await persistCurrentSeasonHistory();
-      const fixturesSnapshot = buildCurrentSeasonFixturesArchive();
-      if (!fixturesSnapshot) throw new Error('Season fixtures could not be archived.');
       const plannedStart =
         tournament.schedule_start_slot && new Date(tournament.schedule_start_slot).getTime() > getCurrentTimestamp()
           ? tournament.schedule_start_slot
@@ -4047,8 +3759,6 @@ export const TournamentView: React.FC<{
         body: JSON.stringify({
           tournamentId: tournament.id,
           nextSeasonNumber,
-          mode,
-          fixturesSnapshot,
           plannedStartSlot: plannedStart,
           adminPassword: adminAuthSource === 'legacy_password' ? password : undefined,
         }),
@@ -4056,15 +3766,9 @@ export const TournamentView: React.FC<{
       const result = (await response.json()) as {
         error?: string;
         season?: TournamentSeason;
-        droppedTeams?: Array<{ name: string }>;
       };
-      if (!response.ok) throw new Error(result.error || lifecycleText('publicationFailed'));
+      if (!response.ok || !result.season) throw new Error(result.error || lifecycleText('publicationFailed'));
       const nextSeason = result.season;
-      if (result.droppedTeams?.length)
-        alert(
-          lifecycleText('conflictingTeamsDropped', { teams: result.droppedTeams.map((team) => team.name).join(', ') }),
-        );
-
       if (nextSeason) {
         setSeasons((current) =>
           [...current, nextSeason as TournamentSeason].sort((a, b) => a.season_number - b.season_number),
@@ -4081,15 +3785,17 @@ export const TournamentView: React.FC<{
           ? {
               ...prev,
               season: nextSeasonNumber,
-              status: mode === 'auto' ? 'active' : tournament.is_test || isSandbox ? 'waiting' : 'planning',
+              status: tournament.is_test || isSandbox ? 'waiting' : 'planning',
               schedule_start_slot: plannedStart,
               schedule_locked_at: null,
-              registration_closed_at: mode === 'auto' ? new Date().toISOString() : null,
+              registration_closed_at: null,
               schedule_generated_at: null,
             }
           : prev,
       );
-      fetchData();
+      setSeasonSlots([]);
+      setSeasonSlotAssignments([]);
+      await fetchData({ fresh: true, invalidate: false, showLoader: false });
     } catch (error: unknown) {
       alert(error instanceof Error ? error.message : 'Could not start the next season.');
     } finally {
@@ -4097,16 +3803,17 @@ export const TournamentView: React.FC<{
     }
   };
 
-  const handleLeaveTournament = async (team: Team) => {
+  const handleLeaveTournament = async (team: Team, leaveCup = false) => {
     if (!tournament) return;
-    if (!window.confirm(`Leave ${tournament.name} with ${team.name}?`)) return;
+    if (!window.confirm(leaveCup ? `Leave ${tournament.name} with ${team.name}?` : `Leave this season with ${team.name} and stay in the Lobby?`)) return;
 
     const response = await fetch('/api/app?route=tournament-participation', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        action: 'leave',
+        action: leaveCup ? 'leave' : 'leave-season',
+        seasonNumber: tournament.season,
         tournamentId: tournament.id,
         teamId: team.id,
       }),
@@ -6002,7 +5709,7 @@ export const TournamentView: React.FC<{
   const previousSeasons = seasons.filter((season) => season.season_number < currentSeasonNumber);
   const currentSeason = seasons.find((season) => season.season_number === currentSeasonNumber);
   const selectedSeason = seasons.find((season) => season.season_number === selectedSeasonNumber) || currentSeason;
-  const selectedSeasonChampion = !selectedSeason?.results_incomplete && selectedSeason?.champion_team_id
+  const selectedSeasonChampion = selectedSeason?.champion_team_id
     ? teams.find((team) => team.id === selectedSeason.champion_team_id) || null
     : null;
   const isViewingHistoricalSeason = selectedSeasonNumber < currentSeasonNumber;
@@ -6100,23 +5807,6 @@ export const TournamentView: React.FC<{
     nextParams.set('season', String(seasonNumber));
     setSearchParams(nextParams, { replace: true });
   };
-  const reapplySuggestions = isRegistrationOpen
-    ? teams
-        .filter(
-          (team) =>
-            !team.active &&
-            !team.reserve_active &&
-            !team.is_placeholder &&
-            team.reapply_season_number === currentSeasonNumber,
-        )
-        .map((team) => ({
-          id: team.id,
-          name: team.name,
-          htTeamId: team.ht_team_id,
-          hattrickUserId: team.hattrick_user_id ?? null,
-          logoUrl: team.logo_url ?? null,
-        }))
-    : [];
   const selectedHistorySeasonNumber =
     Number(searchParams.get('historySeason')) || historySeasons[0]?.season_number || null;
   const requestedHistorySeason =
@@ -6458,9 +6148,9 @@ export const TournamentView: React.FC<{
       isCurrentSeasonPlanned,
       rebuildingSeasonNumber,
       isAddingSeason,
-      isFinalizingSeason,
+      isFinalizingSeason: isFinalizingSeason || rebuildingSeasonNumber !== null,
       canMarkSeasonFinished,
-      onRebuildSeasonSnapshot: handleRebuildSeasonSnapshot,
+      onRebuildSeasonSnapshot: (season) => updateHistory(season, 'generate'),
       onStartSeason: handleStartSeason,
       onResetSeasonToPlanning: handleResetSeasonToPlanning,
       onFinishSeason: handleFinishSeason,
@@ -7010,46 +6700,6 @@ export const TournamentView: React.FC<{
         </div>
       </Modal>
 
-      <Modal
-        isOpen={seasonClosureReview !== null}
-        onClose={() => setSeasonClosureReview(null)}
-        title="Season needs attention"
-        maxWidth="620px"
-      >
-        <div className={styles.seasonClosureReview}>
-          <p>These rounds still have missing results or have not completed. You can inspect their fixtures in Edit Results.</p>
-          {seasonClosureReview?.recoveryError && <p role="alert">Recovery could not finish: {seasonClosureReview.recoveryError}</p>}
-          <ul className={styles.seasonClosureIssues}>
-            {seasonClosureReview?.issues.map((issue, index) => {
-              const match = issue.matchId ? allMatches.find((item) => item.id === issue.matchId) : null;
-              if (!match && issue.reason === 'round_unfinished' && seasonClosureReview.issues.some((other) =>
-                other.roundNumber === issue.roundNumber && other.matchId)) return null;
-              return <li key={`${issue.roundNumber}-${issue.matchId || 'round'}-${index}`}>
-                <strong>Round {issue.roundNumber}</strong>{match
-                  ? ` · ${match.home_team?.name || 'Home'} vs ${match.away_team?.name || 'Away'}`
-                  : ''} — {issue.reason === 'result_missing' ? 'Hattrick result missing'
-                    : issue.reason === 'unplayed' ? 'Unplayed fixture unresolved' : 'Round not completed'}
-              </li>;
-            })}
-          </ul>
-          {seasonClosureReview?.championshipBlocked && <p>The championship needs a decisive winner before the season can close.</p>}
-          {seasonClosureReview?.futureOrLive && <p>A round or fixture may still be upcoming or in progress. This season cannot be closed with missing results yet.</p>}
-          <div className={styles.seasonClosureActions}>
-            <Button variant="primary" onClick={() => {
-              setSeasonClosureReview(null);
-              const nextParams = new URLSearchParams(searchParams.toString());
-              nextParams.set('tab', 'admin');
-              setSearchParams(nextParams);
-              window.history.replaceState(null, '', `${pathname}?${nextParams.toString()}#admin-panel-results`);
-            }}>Go to Edit Results</Button>
-            {seasonClosureReview?.canFinishIncomplete && <Button variant="secondaryDanger"
-              disabled={isFinalizingSeason} onClick={() => void completeSeason(true)}>
-              {isFinalizingSeason ? 'Finishing...' : 'Finish with unresolved results'}
-            </Button>}
-          </div>
-        </div>
-      </Modal>
-
       {waitingForHistory && ['history', 'fixtures', 'my-matches', 'standings'].includes(activeTab) && (
         <div
           className={styles.loading}
@@ -7074,8 +6724,8 @@ export const TournamentView: React.FC<{
               plannedStartSlot: season.planned_start_slot,
               startedAt: season.started_at,
               finishedAt: season.finished_at,
-              resultsIncomplete: Boolean(season.results_incomplete),
-              snapshot: season.results_incomplete ? null : season.snapshot_json,
+              hasReport: season.has_report,
+              snapshot: season.snapshot_json,
             }))}
             currentHtUserId={currentHtUserId}
             currentOwnedTeamIds={teams
@@ -7084,9 +6734,12 @@ export const TournamentView: React.FC<{
             tournamentSlug={tournament.slug}
             selectedSeasonNumber={selectedHistorySeasonNumber}
             onSelectSeason={handleHistorySeasonChange}
-            canGenerateReport={canManageOperationalAdmin && tournament.status === 'finished' && !currentSeason?.results_incomplete}
-            isGeneratingReport={isFinalizingSeason}
-            onGenerateReport={handleGenerateHistoryReport}
+            canGenerateReport={canManageOperationalAdmin}
+            isGeneratingReport={rebuildingSeasonNumber !== null}
+            onGenerateReport={(number) => {
+              const season = seasons.find((entry) => entry.season_number === number);
+              if (season) void updateHistory(season, 'generate');
+            }}
             scoringMode={tournament.scoring_mode as '120m' | '120min' | 'average120' | 'points' | 'appg'}
             autoScrollToYearbook={latestHistoryUnreadCount > 0}
             loadComments={loadHistoryComments}
@@ -7178,11 +6831,7 @@ export const TournamentView: React.FC<{
                 <p>{uiText('championshipFinalWinner')}</p>
               </SectionCard>
             )}
-            {isViewingHistoricalSeason && selectedSeason?.results_incomplete ? (
-              <SectionCard title={`Season ${selectedSeasonNumber} results incomplete`}>
-                <p>This season closed with missing results. Its fixtures remain available in the Fixtures tab; definitive standings and the History report are withheld.</p>
-              </SectionCard>
-            ) : <StandingsView
+            <StandingsView
               standings={isViewingHistoricalSeason ? selectedSeason?.snapshot_json?.standings || [] : standings}
               is120minMode={is120minMode}
               myHtUserId={myHtUserId}
@@ -7260,24 +6909,13 @@ export const TournamentView: React.FC<{
                   .map((team) => [String(team.hattrick_user_id), team.manager_name || team.name]),
               )}
               canAddSeasonComment={false}
-              reapplySuggestions={reapplySuggestions}
               canLeaveTournament={!isViewingHistoricalSeason && !isGenerated && isRegistrationOpen}
-              onReapplySuggestion={(teamId) => {
-                const team = teams.find((item) => item.id === teamId);
-                if (!team || team.hattrick_user_id !== Number(myHtUserId)) return;
-                connectToHattrick();
-              }}
-              onRemoveReapplySuggestion={(teamId) => {
-                const team = teams.find((item) => item.id === teamId);
-                if (!team || team.hattrick_user_id !== Number(myHtUserId)) return;
-                void handleLeaveTournament(team);
-              }}
               onLeaveTournament={(teamId) => {
                 const team = teams.find((item) => item.id === teamId);
                 if (!team || !team.active || team.hattrick_user_id !== Number(myHtUserId)) return;
                 void handleLeaveTournament(team);
               }}
-            />}
+            />
             {!isViewingHistoricalSeason && reserveTeams.length > 0 && (
               <SectionCard title={uiText('waitingTeams')}>
                 <ul className={styles.pendingNextRoundTeams}>
@@ -7298,6 +6936,8 @@ export const TournamentView: React.FC<{
                       </div>
                       <div className={styles.lobbyTeamActions}>
                         <LobbyStatusSelect
+                          seasonNumber={tournament.season || 1}
+                          organizer={Boolean(roleAccess?.canManageOperations)}
                           tournamentId={tournament.id}
                           team={team}
                           canEdit={
@@ -7308,33 +6948,14 @@ export const TournamentView: React.FC<{
                           }}
                         />
                         {team.hattrick_user_id === Number(myHtUserId) && (
-                          <Button
-                            size="xs"
-                            variant="secondaryAction"
-                            disabled={withdrawingPendingTeamId !== null}
-                            onClick={async () => {
-                              if (!window.confirm(uiText('withdrawNextRoundConfirm'))) return;
-                              setWithdrawingPendingTeamId(team.id);
-                              try {
-                                const response = await fetch('/api/app?route=next-round-join', {
-                                  method: 'POST',
-                                  credentials: 'same-origin',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ tournamentId: tournament.id, teamId: team.id }),
-                                });
-                                const result = (await response.json()) as { error?: string };
-                                if (!response.ok)
-                                  throw new Error(result.error || 'Could not withdraw this registration.');
-                                await fetchData({ showLoader: false, invalidate: false, fresh: true });
-                              } catch (error) {
-                                alert(error instanceof Error ? error.message : 'Could not withdraw this registration.');
-                              } finally {
-                                setWithdrawingPendingTeamId(null);
-                              }
-                            }}
-                          >
-                            {uiText('withdrawNextRound')}
-                          </Button>
+                          <>
+                            {isRegistrationOpen && !team.actively_waiting && (
+                              <Button size="xs" onClick={connectToHattrick} disabled={isConnecting}>Join</Button>
+                            )}
+                            <Button size="xs" variant="secondaryAction" onClick={() => handleLeaveTournament(team, true)}>
+                              Leave tournament
+                            </Button>
+                          </>
                         )}
                       </div>
                     </li>

@@ -35,7 +35,7 @@ test('participant actions are available only while open registration has no fixt
   );
 });
 
-test('joining with another team requires login, open registration, and a free place', () => {
+test('joining with another team requires login, open registration, and allows waiting', () => {
   const availableTournament = {
     isRegistrationOpen: true,
     maxTeams: 4,
@@ -58,11 +58,11 @@ test('joining with another team requires login, open registration, and a free pl
       isLoggedIn: true,
       activeTeamsCount: 4,
     }),
-    false,
+    true,
   );
 });
 
-test('open tournament is not joinable when max team limit is full', () => {
+test('open tournament accepts waiting requests when full', () => {
   assert.equal(
     canViewerJoinTournament({
       hasJoined: false,
@@ -75,7 +75,7 @@ test('open tournament is not joinable when max team limit is full', () => {
         { active: true },
       ],
     }),
-    false,
+    true,
   );
 });
 
@@ -175,7 +175,7 @@ test('stopped and finished tournaments are not joinable', () => {
   }
 });
 
-test('locks an auto-started season until its current-season schedule exists', () => {
+test('hides a missing active schedule until its current-season schedule exists', () => {
   assert.equal(
     canViewerJoinTournament({
       hasJoined: false,

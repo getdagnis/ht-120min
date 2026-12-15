@@ -87,16 +87,7 @@ interface StandingsViewProps {
   seasonId?: string | null;
   seasonNumber?: number;
   seasonParticipantIds?: string[];
-  reapplySuggestions?: {
-    id: string;
-    name: string;
-    htTeamId: number;
-    hattrickUserId: number | null;
-    logoUrl: string | null;
-  }[];
   canLeaveTournament?: boolean;
-  onReapplySuggestion?: (teamId: string) => void;
-  onRemoveReapplySuggestion?: (teamId: string) => void;
   onLeaveTournament?: (teamId: string) => void;
 }
 
@@ -179,10 +170,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
   seasonId = null,
   seasonNumber = 0,
   seasonParticipantIds = [],
-  reapplySuggestions = [],
   canLeaveTournament = false,
-  onReapplySuggestion,
-  onRemoveReapplySuggestion,
   onLeaveTournament,
 }) => {
   const uiText = useTranslations('PublicUI.StandingsView');
@@ -936,7 +924,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {standings.length === 0 && reapplySuggestions.length === 0 && (
+              {standings.length === 0 && (
                 <tr>
                   <td className={styles.muted}>1</td>
                   <td className={styles.teamNameCell}>
@@ -1096,7 +1084,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                             </div>
                           </div>
                           {isMyTeam && canLeaveTournament && (
-                            <div className={styles.reapplyActions}>
+                            <div className={styles.leaveActions}>
                               <Button variant="grey" size="xxs" onClick={() => onLeaveTournament?.(s.teamId)}>
                                 {uiText('leave')}
                               </Button>
@@ -1159,43 +1147,6 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                       )}
                     </tr>
                   </React.Fragment>
-                );
-              })}
-              {reapplySuggestions.map((team) => {
-                const isOwner = team.hattrickUserId !== null && team.hattrickUserId === Number(myHtUserId);
-                return (
-                  <tr key={team.id} className={styles.reapplySuggestionRow}>
-                    <td className={styles.muted}>-</td>
-                    <td className={styles.teamNameCell}>
-                      <div className={styles.reapplySuggestion}>
-                        <div className={styles.teamInfo}>
-                          <img
-                            src={team.logoUrl || DEFAULT_TEAM_LOGO}
-                            alt={team.name}
-                            className={styles.standingLogo}
-                            onError={(event) => {
-                              event.currentTarget.src = DEFAULT_TEAM_LOGO;
-                            }}
-                          />
-                          <span className={styles.teamName} title={team.name}>
-                            {displayTeamName(team.name)}
-                          </span>
-                        </div>
-                        {isOwner && (
-                          <div className={styles.reapplyActions}>
-                            <Button variant="primaryAction" size="xs" onClick={() => onReapplySuggestion?.(team.id)}>
-                              {uiText('reJoin')}
-                            </Button>
-                            <Button variant="danger" size="xs" onClick={() => onRemoveReapplySuggestion?.(team.id)}>
-                              {uiText('leave')}
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                    <td className={styles.rankColumn}>—</td>
-                    <td colSpan={showAppgScoring ? 5 : 6} />
-                  </tr>
                 );
               })}
             </tbody>

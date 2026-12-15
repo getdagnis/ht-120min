@@ -8,14 +8,15 @@ Both views use the existing fixture cards and their original styles and details 
 All Matches retains the individual-team filter. Explicit view choices survive
 fixture refreshes within the same tournament, season, and manager context.
 
-The tournament-scoped `teams` row continues to own membership and credentials.
-Lobby replaces the former Waiting label, with exactly one persisted
-`teams.lobby_status`: `hanging_around`, `ready_to_join`, or `open_to_invitations`.
-Only Ready to join requests automatic admission. `actively_waiting` is a
-synchronized compatibility field for existing membership RPCs, not a separate
-preference. Existing checked Waiting maps to Ready; other Waiting maps to
-Hanging around. Active/Past rows carry the neutral Hanging around value but do
-not belong to Lobby. Old authorized readiness RPCs remain compatible.
+The tournament-scoped `teams` row identifies membership. A new season starts with
+members in the Lobby and no inherited decisions. [Season management](tournament-lifecycle.md)
+describes the roster, historical records and credential lookup.
+
+`hanging_around` is neutral. Managers use Join to enter a season. When a team
+must wait, `ready_to_join` and `actively_waiting` record the same request for
+that season. Changing back to neutral withdraws the request. Organizers retain
+the existing admission controls. A stale season selection cannot set readiness
+in a new season.
 
 Managers may change their own Lobby teams' status. Operational organizers may
 manage any team in the tournament. The consolidated `lobby-status` route derives

@@ -35,6 +35,7 @@ interface MyReserveTeam {
 }
 
 interface ReserveTeamsResponse {
+  seasonNumber: number;
   authenticated: boolean;
   allowReserveRegistration: boolean;
   reserveTeams: ReserveTeam[];
@@ -86,6 +87,8 @@ export const ReserveTeamsWidget: React.FC<ReserveTeamsWidgetProps> = ({ tourname
       if (!reserveTeamsPreviewMode) throw reason;
       return {
         authenticated: true,
+        seasonNumber: 1,
+        allowReserveRegistration: true,
         reserveTeams: [],
         myTeams: [previewTeam],
       } satisfies ReserveTeamsResponse;
@@ -157,7 +160,7 @@ export const ReserveTeamsWidget: React.FC<ReserveTeamsWidgetProps> = ({ tourname
       const response = await fetch('/api/app?route=reserve-teams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, tournamentId, teamId }),
+        body: JSON.stringify({ action, tournamentId, teamId, seasonNumber: data?.seasonNumber }),
       });
       const result = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(result.error || 'Could not update the reserve list.');

@@ -69,8 +69,7 @@ export async function registerOAuthTeam(
     team: ChppTeamOption;
     managerName: string;
     hattrickUserId: number | null;
-    accessToken: string;
-    accessTokenSecret: string;
+    seasonNumber: number;
     logoUrl?: string;
     countryId?: number | null;
     countryName?: string;
@@ -84,121 +83,9 @@ export async function registerOAuthTeam(
     affectedPlanningIds?: Set<string>;
   },
 ) {
-  // 1. Check if team is in another active tournament
-  if (!input.skipMembershipCheck || input.affectedPlanningIds) {
-    const conflict = (await getActiveTournamentConflicts(supabase, [input.team.teamId], input.tournamentId, input.affectedPlanningIds)).get(
-      input.team.teamId,
-    );
-
-    if (conflict && !input.skipMembershipCheck) {
-      throw new Error(
-        `Team ${input.team.teamName} (${input.team.teamId}) is already active in another tournament: "${conflict.name}". It must leave that tournament first.`,
-      );
-    }
+  if (input.affectedPlanningIds) {
+    await getActiveTournamentConflicts(supabase, [input.team.teamId], input.tournamentId, input.affectedPlanningIds);
   }
-
-  // 2. Check if team already exists in THIS tournament
-  const { data: existingInThis } = await supabase
-    .from('teams')
-    .select('id, active, reserve_active')
-    .eq('tournament_id', input.tournamentId)
-    .eq('ht_team_id', input.team.teamId)
-    .maybeSingle();
-
-  if (existingInThis && existingInThis.reserve_active !== true) {
-    // Reactivate the existing season participant and verify that the write
-    // actually matched a row. PostgREST can otherwise report no error when
-    // RLS filters an update down to zero rows.
-    const { data: reactivatedId, error } = await getServiceSupabase().rpc('save_verified_tournament_registration', {
-      p_values: {
-        active: true,
-        reserve_active: false,
-        reserve_joined_at: null,
-        actively_waiting: false,
-        reapply_season_number: null,
-        name: input.team.teamName,
-        manager_name: input.managerName,
-        logo_url: input.logoUrl ?? null,
-        country_id: input.countryId ?? null,
-        country_name: input.countryName ?? null,
-        league_id: input.team.leagueId ?? null,
-        gender_id: input.team.genderId ?? null,
-        league_level: input.team.leagueLevel ?? null,
-        team_rank: input.teamRank ?? null,
-        power_rating: input.powerRating ?? null,
-        power_global_rank: input.powerGlobalRank ?? null,
-        power_league_rank: input.powerLeagueRank ?? null,
-        power_region_rank: input.powerRegionRank ?? null,
-        join_story: input.joinStory ?? null,
-        oauth_token: input.accessToken,
-        oauth_token_secret: input.accessTokenSecret,
-        hattrick_user_id: input.hattrickUserId,
-        joined_via_oauth: true,
-        ht_team_name: input.team.teamName,
-      },
-      p_existing_id: existingInThis.id,
-      p_skip_membership: Boolean(input.skipMembershipCheck),
-    });
-    if (error) throw new Error(error.message);
-    if (!reactivatedId) throw new Error(`Could not reactivate ${input.team.teamName}. Please try joining again.`);
-    return String(reactivatedId);
-  }
-
-  // 3. Capacity check — enforce max_teams if set
-  const { data: tournamentMeta } = await supabase
-    .from('tournaments')
-    .select('max_teams, season')
-    .eq('id', input.tournamentId)
-    .single();
-
-  if (tournamentMeta?.max_teams) {
-    const { count } = await supabase
-      .from('teams')
-      .select('id', { count: 'exact', head: true })
-      .eq('tournament_id', input.tournamentId)
-      .eq('active', true)
-      .eq('reserve_active', false);
-
-    if ((count ?? 0) >= tournamentMeta.max_teams) {
-      throw new Error('This tournament is full. No more teams can join.');
-    }
-  }
-
-  // 4. Check if tournament has started (has rounds).
-  const { data: rounds } = await supabase
-    .from('rounds')
-    .select('id')
-    .eq('tournament_id', input.tournamentId)
-    .eq('season_number', tournamentMeta?.season || 1);
-
-  const isGenerated = rounds && rounds.length > 0;
-  let replacementForId: string | null = null;
-
-  if (isGenerated) {
-    // Try to find an inactive spot to fill
-    const { data: allTeams } = await supabase
-      .from('teams')
-      .select('id, active, reserve_active')
-      .eq('tournament_id', input.tournamentId);
-
-    // Find teams that are inactive and NOT already replaced by someone else
-    const { data: replacements } = await supabase
-      .from('teams')
-      .select('replacement_for_team_id')
-      .eq('tournament_id', input.tournamentId)
-      .not('replacement_for_team_id', 'is', null);
-
-    const replacedIds = new Set(replacements?.map((r) => r.replacement_for_team_id));
-    const openInactiveTeam = allTeams?.find(
-      (t) => t.id !== existingInThis?.id && !t.active && t.reserve_active !== true && !replacedIds.has(t.id),
-    );
-
-    if (openInactiveTeam) {
-      replacementForId = openInactiveTeam.id;
-    }
-  }
-
-  // 5. Register the team
   const registrationValues = {
     name: input.team.teamName,
     ht_team_name: input.team.teamName,
@@ -215,63 +102,16 @@ export async function registerOAuthTeam(
     power_league_rank: input.powerLeagueRank ?? null,
     power_region_rank: input.powerRegionRank ?? null,
     logo_url: input.logoUrl ?? null,
-    oauth_token: input.accessToken,
-    oauth_token_secret: input.accessTokenSecret,
-    joined_via_oauth: true,
-    active: true,
-    reserve_active: false,
-    reserve_joined_at: null,
-    reapply_season_number: null,
-    replacement_for_team_id: replacementForId,
-    join_story: input.joinStory ?? null,
   };
-  const { data: newTeamId, error } = await getServiceSupabase().rpc('save_verified_tournament_registration', {
-    p_values: { tournament_id: input.tournamentId, ht_team_id: input.team.teamId, ...registrationValues },
-    p_existing_id: existingInThis?.id ?? null,
+  const { data, error } = await supabase.rpc('join_cup_season', {
+    p_tournament_id: input.tournamentId,
+    p_season_number: input.seasonNumber,
+    p_values: { ...registrationValues, ht_team_id: input.team.teamId, join_story: input.joinStory ?? null },
     p_skip_membership: Boolean(input.skipMembershipCheck),
   });
   if (error) throw new Error(error.message);
-  const newTeam = newTeamId ? { id: String(newTeamId) } : null;
-
-  // 6. Post-registration logic for ongoing tournaments
-  if (isGenerated && newTeam) {
-    if (replacementForId) {
-      // Fill inactive team spot
-      await supabase
-        .from('matches')
-        .update({ home_team_id: newTeam.id })
-        .eq('home_team_id', replacementForId)
-        .eq('completed', false);
-      await supabase
-        .from('matches')
-        .update({ away_team_id: newTeam.id })
-        .eq('away_team_id', replacementForId)
-        .eq('completed', false);
-    } else {
-      // Try to fill BYE spots (where team_id is null)
-      const roundIds = rounds.map((r) => r.id);
-
-      // Find matches with null IDs in any side
-      const { data: byeMatches } = await supabase
-        .from('matches')
-        .select('id, home_team_id, away_team_id')
-        .in('round_id', roundIds)
-        .or('home_team_id.is.null,away_team_id.is.null')
-        .eq('completed', false);
-
-      if (byeMatches && byeMatches.length > 0) {
-        for (const match of byeMatches) {
-          if (match.home_team_id === null) {
-            await supabase.from('matches').update({ home_team_id: newTeam.id }).eq('id', match.id);
-          } else if (match.away_team_id === null) {
-            await supabase.from('matches').update({ away_team_id: newTeam.id }).eq('id', match.id);
-          }
-        }
-      }
-    }
-  }
-
-  return newTeam?.id;
+  if (!data?.id || typeof data.waiting !== 'boolean') throw new Error('Registration was not saved.');
+  return { id: String(data.id), waiting: data.waiting as boolean };
 }
 
 /**
@@ -285,8 +125,6 @@ export async function registerReserveTeam(
     team: ChppTeamOption;
     managerName: string;
     hattrickUserId: number;
-    accessToken: string;
-    accessTokenSecret: string;
     logoUrl?: string;
     countryId?: number | null;
     countryName?: string | null;
@@ -295,9 +133,8 @@ export async function registerReserveTeam(
     powerGlobalRank?: number | null;
     powerLeagueRank?: number | null;
     powerRegionRank?: number | null;
-    reserveOrigin: 'manager_joined' | 'organizer_added';
     skipMembershipCheck?: boolean;
-    adminActorId?: number;
+    adminActorId: number;
   },
 ) {
   if (!input.skipMembershipCheck) {
@@ -321,28 +158,11 @@ export async function registerReserveTeam(
   if (existing?.active) throw new Error('This team is already a tournament participant.');
   if (existing?.pending_entry_round_id) throw new Error('This team is already registered to join from the next round.');
   if (existing && existing.reserve_active !== true) {
-    const [{ data: openMatch, error: matchError }, { data: currentSlot, error: slotError }] = await Promise.all([
-      supabase
-        .from('matches')
-        .select('id')
-        .or(`home_team_id.eq.${existing.id},away_team_id.eq.${existing.id}`)
-        .eq('completed', false)
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from('tournament_season_slots')
-        .select('id')
-        .eq('current_team_id', existing.id)
-        .limit(1)
-        .maybeSingle(),
-    ]);
-    if (matchError) throw new Error(matchError.message);
-    if (slotError && slotError.code !== '42P01' && slotError.code !== 'PGRST205') {
-      throw new Error(slotError.message);
-    }
-    if (openMatch || currentSlot) {
-      throw new Error('This inactive tournament row is still tied to a tournament slot. It cannot join the reserve list.');
-    }
+    const { data: occupied, error } = await supabase.rpc('cup_team_has_commitment', {
+      p_tournament_id: input.tournamentId, p_team_id: existing.id,
+    });
+    if (error) throw new Error(error.message);
+    if (occupied) throw new Error('This team still has a current slot or fixture.');
   }
 
   const values = {
@@ -361,22 +181,19 @@ export async function registerReserveTeam(
     power_league_rank: input.powerLeagueRank ?? null,
     power_region_rank: input.powerRegionRank ?? null,
     logo_url: input.logoUrl ?? null,
-    oauth_token: input.accessToken,
-    oauth_token_secret: input.accessTokenSecret,
     joined_via_oauth: true,
     active: false,
-    reapply_season_number: null,
     reserve_active: true,
     reserve_joined_at: new Date().toISOString(),
-    actively_waiting: input.reserveOrigin === 'manager_joined',
+    actively_waiting: false,
   };
 
   const { data: id, error } = await getServiceSupabase().rpc(
-    input.adminActorId ? 'save_admin_tournament_registration' : 'save_verified_tournament_registration', {
+    'save_admin_tournament_registration', {
     p_values: existing ? values : { tournament_id: input.tournamentId, ht_team_id: input.team.teamId, ...values },
     p_existing_id: existing?.id ?? null,
     p_skip_membership: input.skipMembershipCheck === true,
-    ...(input.adminActorId ? { p_actor_id: input.adminActorId, p_placeholder: false } : {}),
+    p_actor_id: input.adminActorId, p_placeholder: false,
   });
   if (error) throw new Error(error.message);
   if (!id) throw new Error(`Could not add ${input.team.teamName} to Waiting.`);

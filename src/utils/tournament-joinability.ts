@@ -50,7 +50,6 @@ export function isTournamentRegistrationOpen({
 export function canViewerJoinTournament({
   hasJoined,
   isGenerated,
-  maxTeams,
   teams,
   status,
   registrationClosedAt,
@@ -63,7 +62,6 @@ export function canViewerJoinTournament({
   // generated season may still have a replacement/odd-team vacancy, but that
   // vacancy is organizer-managed once registration has been closed.
   if (registrationClosedAt) return false;
-  // An active tournament without current-season fixtures is an auto-started, roster-locked season.
   if (status === 'active' && !isGenerated) return false;
 
   const activeRealTeams = teams.filter(isCurrentParticipantTeam);
@@ -80,17 +78,15 @@ export function canViewerJoinTournament({
     return hasInactiveRealSpot || hasOddGeneratedByeSpot;
   }
 
-  return !maxTeams || activeRealTeams.length < maxTeams;
+  // An eligible team can wait in the Lobby even when the roster is full.
+  return true;
 }
 
 export function canViewerJoinAnotherTeam({
   isLoggedIn,
   isRegistrationOpen,
-  maxTeams,
-  activeTeamsCount,
-  pendingTeamsCount = 0,
 }: AdditionalTeamJoinInput) {
-  return isLoggedIn && isRegistrationOpen && (!maxTeams || activeTeamsCount + pendingTeamsCount < maxTeams);
+  return isLoggedIn && isRegistrationOpen;
 }
 
 export function canViewerJoinReserve({

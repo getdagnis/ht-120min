@@ -469,8 +469,8 @@ export interface TournamentAdminController {
     onResetSeasonToPlanning: () => void | Promise<void>;
     onFinishSeason: () => void | Promise<void>;
     onGenerateHistoryReport: () => void | Promise<void>;
-    onClearHistoryReport: () => void | Promise<void>;
-    onStartNewSeason: (mode: 'auto' | 'open') => void | Promise<void>;
+    onClearHistoryReport: (season?: TournamentSeason) => void | Promise<void>;
+    onStartNewSeason: () => void | Promise<void>;
     formatHistoryDate: (value?: string | null) => string | null;
   };
   announcements: {
@@ -1118,16 +1118,6 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
       window.scrollTo({ top, behavior: 'smooth' });
     }, 80);
   };
-  useEffect(() => {
-    if (activeTab !== 'admin' || window.location.hash !== '#admin-panel-results') return;
-    const timer = window.setTimeout(() => {
-      setIsResultsCollapsed(false);
-      window.sessionStorage.setItem(`results_collapsed_${tournament.slug}`, 'false');
-      document.getElementById('admin-panel-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    }, 100);
-    return () => window.clearTimeout(timer);
-  }, [activeTab, tournament.slug]);
   const closeScheduleNotice = () => {
     const showMatches = scheduleNotice?.showMatches;
     setScheduleNotice(null);
@@ -2389,6 +2379,8 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
                                       {canManageOperationalAdmin && (
                                         <div className={adminStyles.teamActions}>
                                           <LobbyStatusSelect
+                                            organizer
+                                            seasonNumber={tournament.season || 1}
                                             tournamentId={tournament.id}
                                             team={team}
                                             onChanged={onReservesChanged}
@@ -2707,22 +2699,20 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
                                     <li key={season.id}>
                                       <span>
                                         Season {season.season_number} {season.status}
-                                        {season.results_incomplete ? ' · Results incomplete' : ''}
                                       </span>
-                                      {!season.results_incomplete && season.snapshot_json &&
-                                        (!('version' in season.snapshot_json) ||
-                                          season.snapshot_json.version !== 2) && (
-                                          <Button
-                                            variant="zero"
-                                            size="xs"
-                                            onClick={() => handleRebuildSeasonSnapshot(season)}
-                                            disabled={rebuildingSeasonNumber !== null}
-                                          >
-                                            {rebuildingSeasonNumber === season.season_number
-                                              ? 'Rebuilding...'
-                                              : 'Rebuild archive'}
+                                      {season.status === 'finished' && canManageOperationalAdmin && (
+                                        <>
+                                          <Button variant="zero" size="xs" onClick={() => handleRebuildSeasonSnapshot(season)}
+                                            disabled={isFinalizingSeason || rebuildingSeasonNumber !== null}>
+                                            {rebuildingSeasonNumber === season.season_number ? 'Updating…'
+                                              : season.has_report || season.snapshot_json ? 'Rebuild History' : 'Generate History'}
                                           </Button>
-                                        )}
+                                          {(season.has_report || season.snapshot_json) && (
+                                            <Button variant="zero" size="xs" disabled={isFinalizingSeason}
+                                              onClick={() => handleClearHistoryReport(season)}>Clear History</Button>
+                                          )}
+                                        </>
+                                      )}
                                     </li>
                                   ))}
                                 </ul>
@@ -2746,10 +2736,8 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
                                       ` • Planned ${formatHistoryDate(currentSeason?.planned_start_slot || tournament.schedule_start_slot)}`}
                               </p>
                               <p className={adminStyles.smallNote}>
-                                {tournament.status === 'finished' && currentSeason?.results_incomplete
-                                  ? 'This season closed with incomplete results. Its fixtures remain available, but a definitive History report is withheld. You can now add a new season.'
-                                  : tournament.status === 'finished' && !currentSeason?.snapshot_json
-                                  ? 'This season is finished, but its History report has not been generated yet.'
+                                {tournament.status === 'finished' && !(currentSeason?.has_report || currentSeason?.snapshot_json)
+                                  ? 'You can generate History or open registration for the next season.'
                                   : tournament.status === 'finished'
                                     ? 'This season is finished and preserved in History. You can now add a new season.'
                                     : isCurrentSeasonPlanned
@@ -2787,58 +2775,26 @@ export const TournamentAdmin: React.FC<{ controller: TournamentAdminController }
                                     {isFinalizingSeason ? 'Finishing...' : 'Mark as finished'}
                                   </Button>
                                 )}
-                                {tournament.status === 'finished' && !currentSeason?.results_incomplete && !currentSeason?.snapshot_json && (
+                                {tournament.status === 'finished' && !(currentSeason?.has_report || currentSeason?.snapshot_json) && (
                                   <Button
                                     variant="primary"
                                     size="sm"
                                     onClick={handleGenerateHistoryReport}
-                                    disabled={isFinalizingSeason}
+                                    disabled={isFinalizingSeason || isAddingSeason || rebuildingSeasonNumber !== null}
                                   >
                                     {isFinalizingSeason ? 'Generating...' : 'Generate history report'}
                                   </Button>
                                 )}
-                                {tournament.status === 'finished' && !currentSeason?.results_incomplete && currentSeason?.snapshot_json && (
-                                  <div className={adminStyles.seasonBtnContainer}>
-                                    <Button
-                                      variant="secondaryAction"
-                                      size="sm"
-                                      onClick={handleClearHistoryReport}
-                                      disabled={isFinalizingSeason}
-                                    >
-                                      {isFinalizingSeason ? 'Clearing...' : 'Clear history report'}
+                                {tournament.status === 'finished' && (
+                                  <div className={adminStyles.seasonBtns}>
+                                    {(currentSeason?.has_report || currentSeason?.snapshot_json) && (
+                                      <Button variant="secondaryAction" size="sm" onClick={() => handleClearHistoryReport()}
+                                        disabled={isFinalizingSeason || isAddingSeason || rebuildingSeasonNumber !== null}>Clear history report</Button>
+                                    )}
+                                    <Button variant="primaryAction" size="sm" onClick={handleStartNewSeason}
+                                      disabled={isAddingSeason || isFinalizingSeason}>
+                                      {isAddingSeason ? 'Opening…' : `Open Season ${(tournament.season || 1) + 1} registration`}
                                     </Button>
-                                    <div className={adminStyles.seasonBtns}>
-                                      <Button
-                                        variant="primaryAction"
-                                        size="sm"
-                                        onClick={() => handleStartNewSeason('auto')}
-                                        disabled={isAddingSeason}
-                                        data-tooltip-id="auto-start-season-tooltip"
-                                      >
-                                        {isAddingSeason
-                                          ? 'Starting...'
-                                          : `Auto-start Season ${(tournament.season || 1) + 1}`}
-                                      </Button>
-                                      <Tooltip
-                                        id="auto-start-season-tooltip"
-                                        className="tooltip"
-                                        content="Keeps the existing roster. The next season starts with a clean table and waits for you to generate a new schedule."
-                                      />
-                                      <Button
-                                        variant="primaryAction"
-                                        size="sm"
-                                        onClick={() => handleStartNewSeason('open')}
-                                        disabled={isAddingSeason}
-                                        data-tooltip-id="open-next-season-tooltip"
-                                      >
-                                        Open Season {(tournament.season || 1) + 1} registration
-                                      </Button>
-                                      <Tooltip
-                                        id="open-next-season-tooltip"
-                                        className="tooltip"
-                                        content="Opens a new roster. Previous teams stay as quiet re-application suggestions for their owners."
-                                      />
-                                    </div>
                                   </div>
                                 )}
                               </div>

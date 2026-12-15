@@ -12,7 +12,6 @@ import { getAnalyticsExcludedHtUserId, isExcludedAnalyticsReferrer } from './_li
 import { cleanupActivityEvents, normalizeEntryReferrer, recordActivity } from './_lib/activity.js';
 import { validateNewsComment } from './_lib/news-comments.js';
 import { findSeasonParticipant, validateSeasonComment } from './_lib/season-comments.js';
-import { validateTournamentLeave } from './_lib/tournament-participation.js';
 import { getServiceSupabase, getSupabase } from './_lib/supabase.js';
 import { tryRecalculateMatch120mRatings } from './_lib/match-120m-ratings.js';
 import { handleForgeLocales } from './_lib/forge-locales.js';
@@ -25,7 +24,6 @@ import {
 import { isTournamentRole, type TournamentRole } from '../../../shared/tournament-roles.js';
 import { normalizeLeagueLimit } from '../../../shared/worlddetails.js';
 import { isForgeEnabled } from '../forge-availability.js';
-import { isTournamentRegistrationOpen } from '../../utils/tournament-joinability.js';
 import { findExactPendingOutgoingChallenge, findExactPendingIncomingChallenge, hasExactAgreedChallenge } from './_lib/forge-matches.js';
 import { handleOrganizerRound } from './_lib/organizer-round.js';
 import { LOBBY_STATUSES } from '../../utils/team-state.js';
@@ -60,7 +58,7 @@ import {
 import { teamMatchesCountryLimit, validateTeamEligibility } from './_lib/eligibility.js';
 import { validateTournamentCountrySizeEligibility } from './_lib/country-size-eligibility.js';
 import { managerCountrySizeAllowance, validateCountrySizeEligibility } from '../../../shared/country-size-eligibility.js';
-import { getActiveTournamentConflicts, registerReserveTeam } from './_lib/chpp-register.js';
+import { getActiveTournamentConflicts, registerOAuthTeam, registerReserveTeam } from './_lib/chpp-register.js';
 import { buildSandboxCopyIdentity, loadSandboxSnapshotInput } from './_lib/sandbox-duplicate.js';
 import {
   refreshCurrentHfiTeamRanks,
@@ -96,7 +94,7 @@ import type { MatchEventDetails } from '../../../shared/match-events.js';
 import type { PersistedScoringMode } from '../../../shared/scoring-profile.js';
 import type { SeasonFixturesSnapshot } from '../../utils/season-fixtures.js';
 import { buildLengthScheduleDraft, serializeLengthScheduleDraft } from '../../utils/length-schedule.js';
-import { reviewSeasonClosure, type SeasonClosureRound } from '../../utils/season-closure.js';
+import { archiveSeason, generateSeasonReport, type SeasonSource } from './_lib/season-report.js';
 import { buildFlagHuntersLengthScheduleDraft } from './_lib/flag-hunters-schedule.js';
 import { loadPairingPreferences } from './_lib/pairing-preferences.js';
 import { futureFlagOpening } from './_lib/flag-opening.js';
@@ -656,8 +654,10 @@ async function handleDeleteOwnedTestTournaments(req: VercelRequest, res: VercelR
 
 async function handleTournamentParticipation(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
-  if (readString(req.body?.action) !== 'leave') {
-    return res.status(400).json({ error: 'Unknown tournament participation action.' });
+  const action = readString(req.body?.action);
+  const number = Number(req.body?.seasonNumber);
+  if (!['leave', 'leave-season'].includes(action) || !Number.isSafeInteger(number) || number < 1) {
+    return res.status(400).json({ error: 'Invalid membership action.' });
   }
 
   const tournamentId = readString(req.body?.tournamentId);
@@ -669,50 +669,11 @@ async function handleTournamentParticipation(req: VercelRequest, res: VercelResp
   const session = verifyAppSessionCookie(req.headers.cookie, secret);
   if (!session) return res.status(401).json({ error: 'Please sign in with Hattrick first.' });
 
-  const supabase = getServiceSupabase();
-  const { data: tournament, error: tournamentError } = await supabase
-    .from('tournaments')
-    .select('id, season, status, registration_closed_at')
-    .eq('id', tournamentId)
-    .maybeSingle();
-  if (tournamentError) throw tournamentError;
-  if (!tournament) return res.status(404).json({ error: 'Tournament not found.' });
-
-  const { data: team, error: teamError } = await supabase
-    .from('teams')
-    .select('id, active, reapply_season_number, hattrick_user_id')
-    .eq('id', teamId)
-    .eq('tournament_id', tournamentId)
-    .maybeSingle();
-  if (teamError) throw teamError;
-  if (!team) return res.status(404).json({ error: 'Team not found.' });
-
-  const { count: roundCount, error: roundCountError } = await supabase
-    .from('rounds')
-    .select('id', { count: 'exact', head: true })
-    .eq('tournament_id', tournamentId)
-    .eq('season_number', tournament.season);
-  if (roundCountError) throw roundCountError;
-
-  const validationError = validateTournamentLeave({
-    viewerUserId: session.userId,
-    tournamentSeason: Number(tournament.season) || 1,
-    registrationOpen: isTournamentRegistrationOpen({
-      isGenerated: (roundCount ?? 0) > 0,
-      status: tournament.status,
-      registrationClosedAt: tournament.registration_closed_at,
-    }),
-    team: {
-      active: team.active,
-      hattrickUserId: team.hattrick_user_id,
-      reapplySeasonNumber: team.reapply_season_number,
-    },
+  const { data, error } = await getServiceSupabase().rpc('leave_cup_or_season', {
+    p_tournament_id: tournamentId, p_team_id: teamId, p_manager_id: session.userId,
+    p_season_number: number, p_leave_cup: action === 'leave',
   });
-  if (validationError) return res.status(validationError.status).json({ error: validationError.error });
-
-  const { data, error } = await supabase.rpc('change_tournament_team_membership', {
-    p_tournament_id: tournamentId, p_team_id: teamId, p_action: 'remove',
-  });
+  if (error?.code === '42501') return res.status(403).json({ error: 'You cannot change this membership.' });
   if (error) return res.status(409).json({ error: error.message });
   return res.status(200).json(data);
 }
@@ -1019,79 +980,46 @@ async function handleCreationRoster(req: VercelRequest, res: VercelResponse) {
   return res.status(200).json({ tournamentId });
 }
 
-async function handleStartTournamentSeason(req: VercelRequest, res: VercelResponse) {
+async function handleSeasonAction(req: VercelRequest, res: VercelResponse, command: 'finish' | 'open' | 'report') {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
   const tournamentId = readString(req.body?.tournamentId);
-  const nextSeasonNumber = Number(req.body?.nextSeasonNumber);
-  if (!tournamentId || !UUID_PATTERN.test(tournamentId) || !Number.isSafeInteger(nextSeasonNumber) || nextSeasonNumber < 2 ||
-    (req.body?.plannedStartSlot != null && (typeof req.body.plannedStartSlot !== 'string' || !Number.isFinite(Date.parse(req.body.plannedStartSlot)))) ||
-    !['auto', 'open'].includes(req.body?.mode) || !req.body?.fixturesSnapshot || typeof req.body.fixturesSnapshot !== 'object' || Array.isArray(req.body.fixturesSnapshot)) {
-    return res.status(400).json({ error: 'Invalid season transition.' });
-  }
-  if (!(await requireLifecycleAccess(req, res, tournamentId))) return;
-  const { data, error } = await getServiceSupabase().rpc('start_tournament_season_with_commitment', {
-    p_tournament_id: tournamentId, p_next_season_number: nextSeasonNumber, p_mode: req.body.mode,
-    p_fixtures_snapshot: req.body.fixturesSnapshot, p_planned_start_slot: req.body.plannedStartSlot ?? null,
-  });
-  if (error) return res.status(409).json({ error: error.message });
-  return res.status(200).json({ season: data?.season, droppedTeams: data?.dropped_teams ?? [], tournamentIds: data?.tournament_ids ?? [tournamentId] });
-}
-
-async function handleFinishTournamentSeason(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
-  const tournamentId = readString(req.body?.tournamentId);
-  const seasonNumber = Number(req.body?.seasonNumber);
-  const action = req.body?.action;
-  if (!tournamentId || !UUID_PATTERN.test(tournamentId) || !Number.isSafeInteger(seasonNumber) || seasonNumber < 1 ||
-    !['recover', 'finish'].includes(action) || (action === 'finish' && typeof req.body?.allowIncomplete !== 'boolean')) {
-    return res.status(400).json({ error: 'Invalid season closure request.' });
+  const number = command === 'open' ? Number(req.body?.nextSeasonNumber) - 1 : Number(req.body?.seasonNumber);
+  const planned = req.body?.plannedStartSlot;
+  if (!tournamentId || !UUID_PATTERN.test(tournamentId) || !Number.isSafeInteger(number) || number < 1 ||
+      (command === 'open' && (req.body.mode != null ||
+        (planned != null && (typeof planned !== 'string' || !Number.isFinite(Date.parse(planned)))))) ||
+      (command === 'finish' && req.body.action != null) ||
+      (command === 'report' && !['generate', 'clear'].includes(req.body.action))) {
+    return res.status(400).json({ error: 'Invalid season action. Refresh and try again.' });
   }
   if (!(await requireLifecycleAccess(req, res, tournamentId))) return;
   const db = getServiceSupabase();
-  if (action === 'finish') {
-    const { data, error } = await db.rpc('finish_tournament_season', {
-      p_tournament_id: tournamentId,
-      p_season_number: seasonNumber,
-      p_allow_incomplete: req.body.allowIncomplete,
-    });
-    if (error) return res.status(['22023', '55000', 'P0002'].includes(error.code || '') ? 409 : 500)
-      .json({ error: error.message });
+  const args = { p_tournament_id: tournamentId, p_season_number: number };
+  if (command === 'finish') {
+    const { data, error } = await db.rpc('close_cup_season', args);
+    if (error) return res.status(409).json({ error: error.message });
     return res.status(200).json({ season: data });
   }
 
-  const [{ data: tournament, error: tournamentError }, { data: season, error: seasonError }] = await Promise.all([
-    db.from('tournaments').select('id,season,status,schedule_mode').eq('id', tournamentId).maybeSingle(),
-    db.from('tournament_seasons').select('id,status,champion_team_id').eq('tournament_id', tournamentId)
-      .eq('season_number', seasonNumber).maybeSingle(),
-  ]);
-  if (tournamentError || seasonError) return res.status(500).json({ error: 'Could not inspect the season.' });
-  if (!tournament || !season || Number(tournament.season) !== seasonNumber || season.status !== 'ongoing') {
-    return res.status(409).json({ error: 'The current season changed. Refresh and try again.' });
+  let source: SeasonSource | null = null;
+  if (command === 'open' || req.body.action === 'generate') {
+    const { data, error } = await db.rpc('season_report_source', args);
+    if (error) throw error;
+    if (!data) return res.status(409).json({ error: 'Choose a finished season.' });
+    source = data;
+  }
+  if (command === 'open' && source) {
+    const { data, error } = await db.rpc('open_tournament_season', {
+      ...args, p_archive: archiveSeason(number, source), p_planned_start: planned ?? null,
+    });
+    if (error) return res.status(409).json({ error: error.message });
+    return res.status(200).json({ season: data });
   }
 
-  let recoveryError: string | null = null;
-  if (tournament.schedule_mode === 'length') {
-    const { count, error: countError } = await db.from('rounds').select('id', { count: 'exact', head: true })
-      .eq('tournament_id', tournamentId).eq('season_number', seasonNumber).eq('is_unscored', false);
-    if (countError) return res.status(500).json({ error: 'Could not inspect the season rounds.' });
-    try {
-      for (let attempt = 0; attempt < Math.min(count || 0, 100); attempt += 1) {
-        const progress = await progressLengthSchedule(db, tournamentId, seasonNumber);
-        if (!progress.advanced) break;
-      }
-    } catch (error) {
-      recoveryError = error instanceof Error ? error.message : 'Round progression failed.';
-    }
-  }
-
-  const { data: rounds, error: roundsError } = await db.from('rounds')
-    .select('id,round_number,phase,phase_status,is_unscored,reserved_slot_date,matches(id,home_team_id,away_team_id,ht_match_id,completed,status,schedule_resolution,scheduled_for,chpp_match_date)')
-    .eq('tournament_id', tournamentId).eq('season_number', seasonNumber).order('round_number');
-  if (roundsError) return res.status(500).json({ error: 'Could not inspect the season rounds.' });
-  const review = tournament.schedule_mode === 'length'
-    ? reviewSeasonClosure((rounds || []) as unknown as SeasonClosureRound[], season.champion_team_id, Date.now())
-    : { issues: [], canFinishNormally: true, canFinishIncomplete: false, championshipBlocked: false, futureOrLive: false };
-  return res.status(200).json({ ...review, recoveryError });
+  const snapshot = source ? generateSeasonReport(source) : null;
+  const { error } = await db.rpc('save_season_report', { ...args, p_snapshot: snapshot });
+  if (error) return res.status(409).json({ error: error.message });
+  return res.status(200).json({ snapshot });
 }
 
 async function handleResetSeasonToPlanning(req: VercelRequest, res: VercelResponse) {
@@ -1266,7 +1194,7 @@ async function handleAdminAddReserveTeam(req: VercelRequest, res: VercelResponse
     ? { credentials: null, team: null, managerName: null }
     : await findVerifiedReserveOwner(supabase, teamId);
   const { data: gateway, error: gatewayError } = addParticipant ? { data: null, error: null } : await supabase
-    .from('teams')
+    .from('cup_team_access')
     .select('oauth_token, oauth_token_secret')
     .not('oauth_token', 'is', null)
     .not('oauth_token_secret', 'is', null)
@@ -1382,11 +1310,9 @@ async function handleAdminAddReserveTeam(req: VercelRequest, res: VercelResponse
     const id = await registerReserveTeam(supabase, {
       tournamentId, team: { ...owner.team, ...details, teamId, teamName },
       managerName: owner.managerName!, hattrickUserId: owner.credentials.hattrick_user_id,
-      accessToken: owner.credentials.oauth_token, accessTokenSecret: owner.credentials.oauth_token_secret,
       logoUrl: details.logoUrl, countryId: details.countryId, countryName: details.countryName,
       teamRank: details.teamRank, powerRating: details.powerRating, powerGlobalRank: details.powerGlobalRank,
       powerLeagueRank: details.powerLeagueRank, powerRegionRank: details.powerRegionRank,
-      reserveOrigin: 'organizer_added',
       skipMembershipCheck: actor.access.isImplicitSuperadmin,
       adminActorId: actor.userId,
     });
@@ -2974,16 +2900,17 @@ async function loadPublicReservePlanningStatuses(
 
 async function handleLobbyStatus(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
-  const { tournamentId, teamId, status } = req.body || {};
+  const { tournamentId, teamId, status, seasonNumber } = req.body || {};
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (typeof tournamentId !== 'string' || !uuid.test(tournamentId) || typeof teamId !== 'string' || !uuid.test(teamId) ||
-      !LOBBY_STATUSES.includes(status)) return res.status(400).json({ error: 'Invalid Lobby change.' });
+      !Number.isSafeInteger(seasonNumber) || !LOBBY_STATUSES.includes(status)) return res.status(400).json({ error: 'Invalid Lobby change.' });
   const actor = await requireTournamentRoleSession(req, res, tournamentId);
   if (!actor) return;
   const secret = getAppSessionSecret();
   const session = secret ? verifyAppSessionCookie(req.headers.cookie, secret) : null;
   if (!actor.access.canManageOperations && !session) return res.status(401).json({ error: 'Please sign in with Hattrick.' });
-  const { data, error } = await getServiceSupabase().rpc('change_tournament_lobby_status', {
+  const { data, error } = await getServiceSupabase().rpc('set_season_lobby_status', {
+    p_season_number: seasonNumber,
     p_tournament_id: tournamentId, p_team_id: teamId, p_status: status,
     p_manager_id: actor.access.canManageOperations ? null : session!.userId,
   });
@@ -3105,11 +3032,11 @@ async function handleReserveTeams(req: VercelRequest, res: VercelResponse) {
   const [{ data: tournament, error: tournamentError }, { data: teamRows, error: teamsError }] = await Promise.all([
     supabase
       .from('tournaments')
-      .select('id, league_category, country_limit, country_limit_format, max_country_active_teams, allow_manager_country_size_exception, registration_closed_at, status, schedule_mode, schedule_generated_at')
+      .select('id, season, league_category, country_limit, country_limit_format, max_country_active_teams, allow_manager_country_size_exception, registration_closed_at, status, schedule_mode, schedule_generated_at')
       .eq('id', tournamentId)
       .maybeSingle(),
     supabase
-      .from('teams')
+      .from('cup_team_access')
       .select(
         'id, name, ht_team_id, active, is_placeholder, reserve_active, reserve_joined_at, reserve_origin, pending_entry_round_id, logo_url, country_name, country_id, manager_name, hattrick_user_id, oauth_token, oauth_token_secret',
       )
@@ -3129,7 +3056,7 @@ async function handleReserveTeams(req: VercelRequest, res: VercelResponse) {
     const secret = getAppSessionSecret();
     const session = secret ? verifyAppSessionCookie(req.headers.cookie, secret) : null;
     if (!session) {
-      return res.status(200).json({ authenticated: false, allowReserveRegistration, reserveTeams, myTeams: [] });
+      return res.status(200).json({ authenticated: false, seasonNumber: tournament.season, allowReserveRegistration, reserveTeams, myTeams: [] });
     }
 
     const { data: profile, error: profileError } = await supabase
@@ -3184,7 +3111,7 @@ async function handleReserveTeams(req: VercelRequest, res: VercelResponse) {
       })
       .filter((team) => team.state === 'reserve' || (team.base_eligible &&
         (team.state !== 'available' || tournament.max_country_active_teams == null || team.eligible)));
-    return res.status(200).json({ authenticated: true, allowReserveRegistration, reserveTeams, myTeams });
+    return res.status(200).json({ authenticated: true, seasonNumber: tournament.season, allowReserveRegistration, reserveTeams, myTeams });
   }
 
   const secret = getAppSessionSecret();
@@ -3197,13 +3124,17 @@ async function handleReserveTeams(req: VercelRequest, res: VercelResponse) {
   if (!['join', 'leave'].includes(action) || !requestedTeamId) {
     return res.status(400).json({ error: 'Choose a team and an action.' });
   }
+  if (req.body.seasonNumber !== tournament.season) {
+    return res.status(409).json({ error: 'Refresh and choose the current season.' });
+  }
   if (action === 'join' && !allowReserveRegistration) {
     return res.status(409).json({ error: 'Tournament registration is currently closed.' });
   }
 
   if (action === 'leave') {
-    const { data, error } = await supabase.rpc('withdraw_next_round_tournament_join', {
+    const { data, error } = await supabase.rpc('leave_cup_or_season', {
       p_tournament_id: tournamentId, p_team_id: requestedTeamId, p_manager_id: session.userId,
+      p_season_number: tournament.season, p_leave_cup: false,
     });
     if (error) return res.status(409).json({ error: error.message });
     return res.status(200).json({ ok: true, teamId: data });
@@ -3222,7 +3153,7 @@ async function handleReserveTeams(req: VercelRequest, res: VercelResponse) {
 
   let ownedTeams;
   try {
-    ownedTeams = await fetchManagerTeamsFromChpp(consumerKey, consumerSecret, credentials, session.userId);
+    ownedTeams = await fetchManagerTeamsFromChpp(consumerKey, consumerSecret, credentials);
   } catch {
     return res.status(502).json({ error: 'Could not verify your Hattrick teams right now.' });
   }
@@ -3252,26 +3183,6 @@ async function handleReserveTeams(req: VercelRequest, res: VercelResponse) {
     countryLimit: normalizeLeagueLimit(tournament.country_limit, tournament.country_limit_format ?? 'league_id'),
   });
   if (!eligibility.eligible) return res.status(400).json({ error: eligibility.reason || 'This team is not eligible.' });
-  // The legacy reserve URL delegates ongoing user joins to the same verified
-  // Waiting request; it cannot reopen a second registration path.
-  if (tournament.schedule_mode === 'length' && tournament.schedule_generated_at) {
-    const { data: teamRowId, error } = await supabase.rpc('request_next_round_tournament_join', {
-      p_tournament_id: tournamentId,
-      p_values: {
-        ht_team_id: team.teamId, name: team.teamName, ht_team_name: team.teamName,
-        hattrick_user_id: session.userId, manager_name: credentials.manager_name,
-        country_id: team.countryId ?? null, country_name: team.countryName ?? null,
-        league_id: team.leagueId ?? null, gender_id: team.genderId ?? null, league_level: team.leagueLevel ?? null,
-        team_rank: details?.teamRank ?? null, power_rating: details?.powerRating ?? null,
-        power_global_rank: details?.powerGlobalRank ?? null, power_league_rank: details?.powerLeagueRank ?? null,
-        power_region_rank: details?.powerRegionRank ?? null, logo_url: team.logoUrl ?? null,
-        oauth_token: credentials.oauth_token, oauth_token_secret: credentials.oauth_token_secret,
-      },
-    });
-    if (error) return res.status(409).json({ error: error.message });
-    return res.status(200).json({ ok: true, teamId: teamRowId });
-  }
-
   const countrySizeEligibility = await validateTournamentCountrySizeEligibility(supabase, {
     tournamentId,
     managerId: session.userId,
@@ -3283,13 +3194,12 @@ async function handleReserveTeams(req: VercelRequest, res: VercelResponse) {
   });
   if (!countrySizeEligibility.eligible) return res.status(400).json({ error: countrySizeEligibility.reason });
 
-  const teamRowId = await registerReserveTeam(supabase, {
+  const admission = await registerOAuthTeam(supabase, {
     tournamentId,
     team,
     managerName: credentials.manager_name,
     hattrickUserId: session.userId,
-    accessToken: credentials.oauth_token,
-    accessTokenSecret: credentials.oauth_token_secret,
+    seasonNumber: tournament.season,
     logoUrl: details?.logoUrl ?? cachedTeam.logoUrl,
     countryId: team.countryId,
     countryName: team.countryName,
@@ -3298,9 +3208,8 @@ async function handleReserveTeams(req: VercelRequest, res: VercelResponse) {
     powerGlobalRank: details?.powerGlobalRank ?? null,
     powerLeagueRank: details?.powerLeagueRank ?? null,
     powerRegionRank: details?.powerRegionRank ?? null,
-    reserveOrigin: 'manager_joined',
   });
-  return res.status(200).json({ ok: true, teamId: teamRowId });
+  return res.status(200).json({ ok: true, teamId: admission.id, waiting: admission.waiting });
 }
 
 function isSecureRequest(request: VercelRequest) {
@@ -3490,12 +3399,11 @@ async function handleHistory(req: VercelRequest, res: VercelResponse) {
 
   const { data: season, error: seasonError } = await supabase
     .from('tournament_seasons')
-    .select('id, tournament_id, status, results_incomplete, snapshot_json')
+    .select('id, tournament_id, status, snapshot_json')
     .eq('id', seasonId)
     .single();
   if (seasonError || !season) return res.status(404).json({ error: 'Season not found.' });
   if (season.status !== 'finished') return res.status(409).json({ error: 'Season comments open after the season is finished.' });
-  if (season.results_incomplete) return res.status(409).json({ error: 'This season has no published History report.' });
 
   const participant = findSeasonParticipant(season.snapshot_json, teamId);
   if (!participant) return res.status(403).json({ error: 'Only this season’s team owner can leave its final comment.' });
@@ -4287,9 +4195,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       case 'creation-roster':
         return await handleCreationRoster(req, res);
       case 'start-tournament-season':
-        return await handleStartTournamentSeason(req, res);
+        return await handleSeasonAction(req, res, 'open');
       case 'finish-tournament-season':
-        return await handleFinishTournamentSeason(req, res);
+        return await handleSeasonAction(req, res, 'finish');
+      case 'season-report':
+        return await handleSeasonAction(req, res, 'report');
       case 'reset-season-to-planning':
         return await handleResetSeasonToPlanning(req, res);
       case 'archive-tournament':

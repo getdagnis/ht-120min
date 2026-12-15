@@ -71,7 +71,7 @@ export async function checkReserveAdmission(
   if (!closesAt || Date.now() >= closesAt.getTime()) {
     throw new Error('Round management closed after Monday 23:59 Hattrick time.');
   }
-  const { data: teams, error: teamError } = await supabase.from('teams').select('*').eq('tournament_id', tournamentId).in('id', teamIds);
+  const { data: teams, error: teamError } = await supabase.from('cup_team_access').select('*').eq('tournament_id', tournamentId).in('id', teamIds);
   if (teamError) throw teamError;
   if (!teams || teams.length !== teamIds.length || teams.some(team => team.active || !team.reserve_active || team.is_placeholder)) throw new Error('The selected reserve list changed. Refresh and try again.');
   const { data: roster, error: rosterError } = await supabase.from('teams')
@@ -87,7 +87,7 @@ export async function checkReserveAdmission(
     teams.map(team => Number(team.ht_team_id)),
     tournamentId,
   );
-  const { data: gateway } = await supabase.from('teams').select('oauth_token, oauth_token_secret').eq('tournament_id', tournamentId).not('oauth_token', 'is', null).not('oauth_token_secret', 'is', null).limit(1).maybeSingle();
+  const { data: gateway } = await supabase.from('cup_team_access').select('oauth_token, oauth_token_secret').eq('tournament_id', tournamentId).not('oauth_token', 'is', null).not('oauth_token_secret', 'is', null).limit(1).maybeSingle();
   const rankingSource = tournament.league_category === 'hfi' ? 'team_rank' : 'power_rating';
   const match = String(round.reserved_slot_id).match(/S(\d+)-W(\d+)-/);
   if (!match || !round.reserved_slot_date || !round.reserved_slot_kind) throw new Error('The round has no reserved calendar slot.');

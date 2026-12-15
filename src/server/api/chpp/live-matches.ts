@@ -47,10 +47,6 @@ interface LiveMatchResult extends LiveMatchClock {
   away_match_kit_url?: string | null;
 }
 
-function firstRelation<T>(value: T | T[] | null | undefined): T | null {
-  return Array.isArray(value) ? value[0] ?? null : value ?? null;
-}
-
 type TeamCredentials = { htTeamId: number | null; oauthToken: string | null; oauthTokenSecret: string | null };
 
 function previousTakerForTeam(details: MatchEventDetails | null, teamId: number | null): MatchSetPiecesTaker | null {
@@ -204,7 +200,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!tournament) return res.status(404).json({ error: 'Tournament not found' });
 
     const { data: rounds, error: roundsError } = await supabase
-      .from('rounds').select('id').eq('tournament_id', String(tournament_id));
+      .from('rounds').select('id').eq('tournament_id', String(tournament_id)).eq('season_number', tournament.season);
     if (roundsError) throw roundsError;
     if (!rounds?.length) return res.status(200).json({ results: {} });
 
@@ -213,14 +209,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .select(`
         id, ht_match_id, status, completed, home_goals, away_goals, appg_outcome_source, match_event_details,
         home_team_id, away_team_id,
-        home_team:home_team_id ( ht_team_id, oauth_token, oauth_token_secret ),
-        away_team:away_team_id ( ht_team_id, oauth_token, oauth_token_secret ),
-        reserve_team_id, reserve_replaces_team_id,
-        reserve_team:teams!matches_reserve_team_id_fkey ( ht_team_id, oauth_token, oauth_token_secret )
+        reserve_team_id, reserve_replaces_team_id
       `)
       .in('round_id', rounds.map((round) => round.id))
       .in('ht_match_id', ids.map((id) => parseInt(id, 10)));
     if (matchesError) throw matchesError;
+
+    const teamIds = [...new Set((tournamentMatches ?? []).flatMap(m =>
+      [m.home_team_id, m.away_team_id, m.reserve_team_id].filter(Boolean)))];
+    if (!teamIds.length) return res.status(200).json({ results: {} });
+    const { data: teams, error: teamError } = await supabase.from('cup_team_access')
+      .select('id, ht_team_id, oauth_token, oauth_token_secret')
+      .eq('tournament_id', String(tournament_id)).in('id', teamIds);
+    if (teamError) throw teamError;
+    const teamsById = new Map(teams.map(team => [team.id, team]));
 
     // Build a lookup: ht_match_id -> { scheduledHomeHtId, scheduledAwayHtId }
     const matchFixtureMap = new Map<
@@ -245,15 +247,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (tournamentMatches) {
       for (const m of tournamentMatches) {
         if (m.ht_match_id) {
-          type TeamAuthRow = {
-            ht_team_id: number | null;
-            oauth_token?: string | null;
-            oauth_token_secret?: string | null;
-          };
-          const homeTeam = firstRelation(m.home_team as TeamAuthRow | TeamAuthRow[] | null);
-          const awayTeam = firstRelation(m.away_team as TeamAuthRow | TeamAuthRow[] | null);
-          const reserveTeam = firstRelation(m.reserve_team as TeamAuthRow | TeamAuthRow[] | null);
-          const credentialsFor = (team: TeamAuthRow | null): TeamCredentials | null => team?.ht_team_id
+          const homeTeam = teamsById.get(m.home_team_id);
+          const awayTeam = teamsById.get(m.away_team_id);
+          const reserveTeam = teamsById.get(m.reserve_team_id);
+          const credentialsFor = (team: typeof homeTeam): TeamCredentials | null => team?.ht_team_id
             ? { htTeamId: team.ht_team_id, oauthToken: team.oauth_token || null, oauthTokenSecret: team.oauth_token_secret || null }
             : null;
           matchFixtureMap.set(m.ht_match_id, {

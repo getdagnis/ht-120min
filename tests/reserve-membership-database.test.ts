@@ -16,7 +16,7 @@ const sqlAsync = (input: string) => new Promise<void>((resolve, reject) => {
   child.stdin.end(input);
 });
 const migration = (name: string) => sql(readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
-const id = (n: number) => `70000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+const id = (n: number) => `70000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const json = (data: unknown) => `'${JSON.stringify(data).replaceAll("'", "''")}'::jsonb`;
 const write = (statement: string) => sql(`BEGIN; SET LOCAL ht120.membership_write='true'; ${statement} COMMIT;`);
 const change = (team: number, action: string, ready: boolean | null = null, override = false) =>
@@ -499,3 +499,155 @@ test('generated round extension admits Lobby teams and replaces only unlocked fi
 function contextVersion(): string {
   return (JSON.parse(sql(`SELECT get_organizer_round_context('${id(10)}',1);`)) as {rosterVersion:string}).rosterVersion;
 }
+
+function setupSeasonTransition() {
+  setup();
+  sql(`ALTER TABLE tournaments ADD scoring_mode text DEFAULT '120min', ADD valid_users integer DEFAULT 2;
+    ALTER TABLE profiles ADD oauth_token text, ADD oauth_token_secret text;
+    CREATE TABLE tournament_announcement_dismissals(tournament_id uuid,notice_key text);
+    UPDATE matches SET home_goals=2,away_goals=1, went_120=true, ht_match_id=123;
+    INSERT INTO matches(id,round_id,home_team_id,away_team_id,status,completed,schedule_resolution)
+      VALUES('${id(41)}','${id(21)}','${id(2)}','${id(1)}','not_arranged',false,'pending');
+    INSERT INTO profiles(hattrick_user_id,oauth_token,oauth_token_secret)
+      SELECT i*100,'fake','fake' FROM generate_series(1,8) i;`);
+  // The fixture only installs the length scheduler from the 113 manifest.
+  const planning = readFileSync(new URL('../migrations/113_tournament_planning_and_recruiting.sql', import.meta.url), 'utf8');
+  sql(planning.slice(planning.indexOf('DO $$', planning.indexOf('-- Patch an explicit signature manifest')),
+    planning.indexOf('SELECT public.mark_public_snapshot_dirty', planning.indexOf('-- Patch an explicit signature manifest')))
+    .replace('AS required(signature, kind) LOOP', "AS required(signature, kind) WHERE kind='length' LOOP"));
+  const publication = readFileSync(new URL('../migrations/115_fix_publication_valid_user_refresh.sql', import.meta.url), 'utf8');
+  sql(publication.slice(publication.indexOf('CREATE OR REPLACE FUNCTION public.refresh_tournament_valid_users'), publication.indexOf('COMMIT;')));
+  sql(`CREATE TRIGGER enforce_tournament_commitment BEFORE UPDATE OF status ON tournaments
+    FOR EACH ROW EXECUTE FUNCTION enforce_tournament_commitment();
+    CREATE TRIGGER refresh_valid_users AFTER INSERT OR UPDATE OF active,reserve_active ON teams
+    FOR EACH ROW EXECUTE FUNCTION refresh_tournament_valid_users();
+    CREATE OR REPLACE FUNCTION public.tournament_is_exclusive(text,boolean,text) RETURNS boolean LANGUAGE sql
+      AS $$ SELECT $1 IN ('active','paused','recruiting') AND NOT COALESCE($2,false) AND $3 IS DISTINCT FROM 'sandbox' $$;`);
+  migration('174_incomplete_season_closure.sql');
+  migration('175_cup_season_membership.sql');
+  migration('176_retire_season_rollover.sql');
+}
+
+test('open with unresolved fixtures, join once, queue at capacity and retain historical participants', { skip: !enabled }, async () => {
+  setupSeasonTransition();
+  const { archiveSeason, generateSeasonReport } = await import('../src/server/api/_lib/season-report.js');
+  const cup = `'${id(10)}'`;
+  const facts = () => JSON.parse(sql(`SELECT season_report_source(${cup},1)`));
+  const rows = () => sql(`SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM matches m;
+    SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM rounds r;`);
+  const members = () => sql('SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM teams m');
+  const before = rows(), roster = members();
+  sql(`SELECT close_cup_season(${cup},1)`);
+  assert.equal(rows(), before);
+  assert.equal(members(), roster);
+  const old = facts();
+  const first = generateSeasonReport(old);
+  assert.equal(first.summary.completedMatches,1);
+  assert.equal(first.summary.matches,2);
+  assert.equal(first.standings.length,2);
+  const archive = archiveSeason(1,old);
+  sql(`SELECT open_tournament_season(${cup},1,${json(archive)},NULL)`);
+  assert.throws(() => sql(`SELECT open_tournament_season(${cup},1,'{}',NULL)`), /season changed/);
+  assert.equal(sql('SELECT count(*) FROM teams WHERE reserve_active AND NOT active AND NOT actively_waiting'), '3');
+  assert.equal(sql('SELECT count(*) FROM rounds WHERE season_number=2'), '0');
+  assert.equal(sql('SELECT count(*) FROM season_participants p JOIN tournament_seasons s ON s.id=p.season_id WHERE s.season_number=2'), '0');
+  assert.equal(sql('SELECT count(*) FROM tournament_seasons WHERE has_report'), '0');
+  const join = (i: number, season=2) => `SELECT join_cup_season(${cup},${season},${json({
+    ht_team_id:i,hattrick_user_id:i*100,name:'Club '+i,league_id:1,country_id:1,
+  })})`;
+  assert.throws(() => sql(join(1,1)),/season changed/);
+  assert.equal(JSON.parse(sql(join(1))).id,id(1));
+  assert.equal(JSON.parse(sql(join(1))).id,id(1));
+  sql('UPDATE tournaments SET max_teams=2');
+  await Promise.all([sqlAsync(join(4)),sqlAsync(join(5))]);
+  assert.equal(sql('SELECT count(*) FROM teams WHERE ht_team_id IN (4,5) AND actively_waiting AND reserve_active'),'1');
+  assert.equal(sql('SELECT count(*) FROM teams WHERE active'),'2');
+  assert.equal(sql('SELECT count(*) FROM teams WHERE ht_team_id IN (4,5) AND oauth_token IS NOT NULL'),'0');
+  assert.throws(() => sql(`SELECT leave_cup_or_season(${cup},2,'${id(1)}',999,false)`),/unavailable/);
+  sql(`SELECT leave_cup_or_season(${cup},2,'${id(1)}',100,false)`);
+  assert.equal(state(1),'f|t|f|t');
+  assert.equal(sql('SELECT count(*) FROM teams WHERE active'),'2');
+  const rebuilt = generateSeasonReport(facts());
+  assert.deepEqual(rebuilt.standings,first.standings);
+  assert.deepEqual(rebuilt.participants,first.participants);
+  sql(`SELECT save_season_report(${cup},1,${json(rebuilt)})`);
+  assert.equal(sql('SELECT has_report FROM tournament_seasons WHERE season_number=1'),'t');
+  sql(`SELECT save_season_report(${cup},1,NULL)`);
+  assert.equal(sql('SELECT fixtures_snapshot_json IS NOT NULL AND NOT has_report FROM tournament_seasons WHERE season_number=1'),'t');
+  assert.equal(rows(),before);
+  sql('GRANT USAGE ON SCHEMA public TO anon,authenticated,service_role');
+  for (const role of ['anon','authenticated']) {
+    assert.throws(()=>sql(`SET ROLE ${role}; ${join(2)}`),/permission denied/);
+    assert.throws(()=>sql(`SET ROLE ${role}; SELECT * FROM cup_team_access`),/permission denied/);
+  }
+});
+
+test('season workflow with a published report and all results recorded', { skip: !enabled }, async () => {
+  setupSeasonTransition();
+  const { archiveSeason, generateSeasonReport } = await import('../src/server/api/_lib/season-report.js');
+  const cup = `'${id(10)}'`;
+  sql(`UPDATE matches SET completed=true,status='finished',home_goals=0,away_goals=0,schedule_resolution='played'
+      WHERE NOT completed;
+    SELECT close_cup_season(${cup},1)`);
+  const source = JSON.parse(sql(`SELECT season_report_source(${cup},1)`));
+  const snapshot = generateSeasonReport(source);
+  assert.equal(snapshot.summary.completedMatches,2);
+  sql(`SELECT save_season_report(${cup},1,${json(snapshot)})`);
+  const original = sql('SELECT snapshot_json FROM tournament_seasons WHERE season_number=1');
+  sql(`SELECT open_tournament_season(${cup},1,${json(archiveSeason(1,source))},NULL)`);
+  assert.equal(sql('SELECT snapshot_json FROM tournament_seasons WHERE season_number=1'), original);
+  assert.equal(sql('SELECT count(*) FROM teams WHERE active OR actively_waiting'), '0');
+  assert.equal(sql('SELECT count(*) FROM teams WHERE reserve_active'), '3');
+  assert.equal(sql('SELECT count(*) FROM rounds WHERE season_number=2'), '0');
+  assert.throws(() => sql(`SELECT close_cup_season(${cup},1)`), /season changed/);
+  assert.throws(() => sql(`SELECT save_season_report(${cup},2,'{}')`), /finished season/);
+});
+
+test('scheduled join waits without replacing either side or changing any booking', { skip: !enabled }, () => {
+  setupSeasonTransition();
+  const cup = `'${id(10)}'`;
+  const fixtures = () => sql('SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM matches m');
+  const before = fixtures();
+  const join = (i: number, manager = i * 100) => `SELECT join_cup_season(${cup},1,${json({
+    ht_team_id:i,hattrick_user_id:manager,name:'Club '+i,league_id:1,country_id:1,
+  })})`;
+  assert.equal(JSON.parse(sql(join(4))).waiting,true);
+  assert.equal(sql("SELECT count(*) FROM teams WHERE ht_team_id=4 AND actively_waiting AND reserve_active"),'1');
+  assert.equal(sql("SELECT count(*) FROM cup_team_access WHERE ht_team_id=4 AND oauth_token='fake'"),'1');
+  assert.throws(() => sql(join(4,500)),/ownership/);
+  assert.throws(() => sql(join(6,999)),/Reconnect/);
+  sql('UPDATE tournaments SET registration_closed_at=now()');
+  assert.throws(() => sql(join(6)),/closed/);
+  assert.equal(fixtures(), before);
+});
+
+test('season workflow publishes and schedules only fresh joins, preserving other Lobby memberships', { skip: !enabled }, async () => {
+  setupSeasonTransition();
+  const { buildLengthScheduleDraft, serializeLengthScheduleDraft } = await import('../src/utils/length-schedule.js');
+  const cup = `'${id(10)}'`;
+  const prior = () => sql(`SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM matches m
+    JOIN rounds r ON r.id=m.round_id WHERE r.season_number=1`);
+  const original = prior();
+  sql(`SELECT close_cup_season(${cup},1);
+      SELECT open_tournament_season(${cup},1,'{}',NULL);
+      INSERT INTO tournaments(id,status,schedule_mode,league_category) VALUES('${id(12)}','planning','length','male')`);
+  const join = (i: number, target = cup, season = 2) => sql(`SELECT join_cup_season(${target},${season},${json({
+    ht_team_id:i,hattrick_user_id:i*100,name:'Club '+i,league_id:1,country_id:1,power_rating:1000-i,
+  })})`);
+  join(1,`'${id(12)}'`,1);
+  for (const i of [1,2,4,5]) join(i);
+  assert.throws(() => sql(`SELECT set_season_lobby_status(${cup},1,'${id(3)}','ready_to_join',100)`), /Season changed/);
+  assert.throws(() => sql(`SELECT set_season_lobby_status(${cup},2,'${id(3)}','ready_to_join',100)`), /Use Join/);
+  assert.equal(sql('SELECT count(*) FROM cup_clubs WHERE ht_team_id=1'), '1');
+  sql(`SELECT transition_tournament_publication(${cup},2,'recruiting')`);
+  assert.equal(sql(`SELECT active,reserve_active,actively_waiting FROM teams WHERE tournament_id='${id(12)}'`),'f|t|f');
+  const teams = JSON.parse(sql(`SELECT jsonb_agg(jsonb_build_object('id',id,'name',name,'powerRating',power_rating,'teamRank',team_rank))
+    FROM teams WHERE tournament_id=${cup} AND active`));
+  assert.equal(teams.length,4);
+  const draft = buildLengthScheduleDraft({ teams, rankingSource: 'power_rating', now: new Date('2030-01-01T00:00:00Z'), startSlotId: null });
+  const payload = serializeLengthScheduleDraft(draft);
+  sql(`SELECT generate_length_tournament_schedule(${cup},2,${json(payload)})`);
+  assert.equal(sql('SELECT count(*) FROM matches m JOIN rounds r ON r.id=m.round_id WHERE r.season_number=2'), '2');
+  assert.equal(state(3),'f|t|f|t');
+  assert.equal(prior(), original);
+});

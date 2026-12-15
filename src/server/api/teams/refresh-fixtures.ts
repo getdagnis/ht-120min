@@ -695,15 +695,6 @@ async function handleManualMatchLink(req: VercelRequest, res: VercelResponse) {
 
   if (!matchId || !htMatchId) return res.status(400).json({ error: 'Missing match id.' });
 
-  const { data: authTeam } = await supabase
-    .from('teams')
-    .select('oauth_token, oauth_token_secret')
-    .not('oauth_token', 'is', null)
-    .limit(1)
-    .single();
-
-  if (!authTeam?.oauth_token) return res.status(401).json({ error: 'No CHPP-authenticated team available.' });
-
   const { data: match } = await supabase
     .from('matches')
     .select(
@@ -742,6 +733,17 @@ async function handleManualMatchLink(req: VercelRequest, res: VercelResponse) {
       return res.status(403).json({ error: 'Organizer access is required.' });
     }
   }
+
+  const { data: authTeam } = await getServiceSupabase()
+    .from('cup_team_access')
+    .select('oauth_token, oauth_token_secret')
+    .eq('tournament_id', tournamentId)
+    .not('oauth_token_secret', 'is', null)
+    .not('oauth_token', 'is', null)
+    .limit(1)
+    .single();
+
+  if (!authTeam?.oauth_token) return res.status(401).json({ error: 'No CHPP-authenticated team available.' });
 
   const { data: scoringTournament } = await supabase
     .from('tournaments')
@@ -936,9 +938,11 @@ async function handleSuggestHtMatchesInternal(req: VercelRequest, res: VercelRes
     return res.status(403).json({ error: 'Organizer password is required.' });
   }
 
-  const { data: authTeam } = await supabase
-    .from('teams')
+  const { data: authTeam } = await getServiceSupabase()
+    .from('cup_team_access')
     .select('oauth_token, oauth_token_secret')
+    .eq('tournament_id', tournamentId)
+    .not('oauth_token_secret', 'is', null)
     .not('oauth_token', 'is', null)
     .limit(1)
     .single();
@@ -1076,9 +1080,11 @@ async function handleAddHtMatch(req: VercelRequest, res: VercelResponse) {
     return res.status(403).json({ error: 'Organizer password is required.' });
   }
 
-  const { data: authTeam } = await supabase
-    .from('teams')
+  const { data: authTeam } = await getServiceSupabase()
+    .from('cup_team_access')
     .select('oauth_token, oauth_token_secret')
+    .eq('tournament_id', tournamentId)
+    .not('oauth_token_secret', 'is', null)
     .not('oauth_token', 'is', null)
     .limit(1)
     .single();
@@ -1297,7 +1303,7 @@ async function handleTeamPlanningStatuses(req: VercelRequest, res: VercelRespons
   if (!consumerKey || !consumerSecret) return res.status(500).json({ error: 'CHPP is not configured.' });
 
   const { data: teamRows, error: teamsError } = await supabase
-    .from('teams')
+    .from('cup_team_access')
     .select('id, ht_team_id, oauth_token, oauth_token_secret, is_placeholder')
     .eq('tournament_id', tournamentId);
   if (teamsError) return res.status(500).json({ error: teamsError.message });
@@ -1407,7 +1413,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .eq('season_number', tournament?.season || 1)
       .order('round_number');
     let rounds = initialRounds;
-    const { data: initialTeams } = (await supabase.from('teams').select('*').eq('tournament_id', tournament_id)) as {
+    const { data: initialTeams } = (await supabase.from('cup_team_access').select('*').eq('tournament_id', tournament_id)) as {
       data: TeamWithAuth[] | null;
     };
     let teams = initialTeams;
@@ -1461,7 +1467,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (refreshedRounds.error) throw refreshedRounds.error;
         rounds = refreshedRounds.data;
         const [refreshedTeams, refreshedWarnings] = await Promise.all([
-          supabase.from('teams').select('*').eq('tournament_id', tournament_id),
+          supabase.from('cup_team_access').select('*').eq('tournament_id', tournament_id),
           supabase.from('fixture_warnings').select('*').eq('tournament_id', tournament_id),
         ]);
         if (refreshedTeams.error) throw refreshedTeams.error;

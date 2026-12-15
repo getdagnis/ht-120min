@@ -22,6 +22,7 @@ interface CompleteAuthBody {
   action?: 'claim_teams' | 'create_session' | 'clear_session' | 'session_status';
   forgeAuth?: boolean;
   selection_token?: string;
+  season_number?: number;
   team_id?: string | number;
   team_name?: string;
   teamIds?: number[];
@@ -218,8 +219,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           manager_name: profile.manager_name,
           hattrick_user_id: session.userId,
           joined_via_oauth: true,
-          oauth_token: profile.oauth_token,
-          oauth_token_secret: profile.oauth_token_secret,
           oauth_scope: profile.oauth_scope,
           can_manage_challenges: Boolean(profile.oauth_scope?.includes('manage_challenges')),
         })
@@ -326,24 +325,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // 3. Register the specific team (Standard joining flow)
+    // Verify first. Store credentials once on the manager before the roster transaction.
+    let join: Parameters<typeof registerOAuthTeam>[1] | undefined;
+    let joinSlug = '';
     let redirectUrl = `/`;
 
     if (pending.tournament_id && team_id && team_name) {
-      if (isSuperAdmin && !Array.isArray(pending.teams_json)) {
-        throw new Error('Selected team is not in the verified manager team list.');
-      }
-      if (isSuperAdmin && !(pending.teams_json as ChppTeamOption[]).some((team) => team.teamId === Number(team_id))) {
-        throw new Error('Selected team is not in the verified manager team list.');
+      const verified = managerCompendium?.teams.find(team => team.teamId === Number(team_id));
+      if (!verified || !teamDetails || teamDetails.teamId !== verified.teamId) {
+        return res.status(403).json({ error: 'Could not verify this club. Reconnect with Hattrick.' });
       }
       const { data: tournament, error: tErr } = await supabase
         .from('tournaments')
-        .select('id, slug, status, schedule_mode, schedule_generated_at, registration_closed_at, country_limit, country_limit_format, league_category, max_country_active_teams, allow_manager_country_size_exception')
+        .select('id, slug, season, status, schedule_mode, schedule_generated_at, registration_closed_at, country_limit, country_limit_format, league_category, max_country_active_teams, allow_manager_country_size_exception')
         .eq('id', pending.tournament_id)
         .single();
 
       if (tErr || !tournament) {
         throw new Error('Tournament not found');
+      }
+      if (!Number.isSafeInteger(req.body.season_number) || req.body.season_number !== tournament.season) {
+        return res.status(409).json({ error: 'The season changed. Refresh and join again.' });
       }
       const joinsNextRound = tournament.schedule_mode === 'length' && Boolean(tournament.schedule_generated_at);
 
@@ -376,19 +378,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!countrySizeEligibility.eligible && !isSuperAdmin) throw new Error(countrySizeEligibility.reason);
       }
 
-      const selectedManagerTeam =
-        managerCompendium?.teams.find((team) => team.teamId === Number(team_id)) ?? {
-          teamId: Number(team_id),
-          teamName: team_name,
-          leagueId: teamDetails?.leagueId,
-          leagueSystemId: teamDetails?.leagueSystemId,
-          leagueName: teamDetails?.leagueName,
-          leagueLevel: teamDetails?.leagueLevel,
-          leagueLevelUnitName: teamDetails?.leagueLevelUnitName,
-          countryId,
-          countryName,
-          regionName: teamDetails?.regionName,
-        };
+      const selectedManagerTeam = verified;
       const joinStory = buildTournamentJoinStory({
         manager: managerCompendium,
         managerName: pending.manager_name,
@@ -397,35 +387,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         teamDetails,
       });
 
-      if (joinsNextRound) {
-        if (!managerCompendium?.teams.some((team) => team.teamId === Number(team_id)) || !teamDetails) {
-          throw new Error('Your ownership and current team details could not be verified. Please reconnect to Hattrick.');
-        }
-        const { error } = await supabase.rpc('request_next_round_tournament_join', {
-          p_tournament_id: tournament.id,
-          p_values: {
-            ht_team_id: Number(team_id), name: teamDetails.teamName || team_name,
-            ht_team_name: teamDetails.teamName || team_name,
-            hattrick_user_id: pending.hattrick_user_id, manager_name: pending.manager_name,
-            country_id: countryId ?? null, country_name: countryName ?? null,
-            league_id: teamDetails.leagueId ?? null, gender_id: teamDetails.genderId ?? null,
-            league_level: teamDetails.leagueLevel ?? null, team_rank: teamDetails.teamRank ?? null,
-            power_rating: teamDetails.powerRating ?? null,
-            power_global_rank: teamDetails.powerGlobalRank ?? null,
-            power_league_rank: teamDetails.powerLeagueRank ?? null,
-            power_region_rank: teamDetails.powerRegionRank ?? null,
-            logo_url: logoUrl ?? null, join_story: joinStory,
-            oauth_token: pending.access_token, oauth_token_secret: pending.access_token_secret,
-          },
-        });
-        if (error) throw new Error(error.message);
-        redirectUrl = `/t/${tournament.slug}?pending=true`;
-      } else {
-        await registerOAuthTeam(supabase, {
+      joinSlug = tournament.slug;
+      join = {
           tournamentId: pending.tournament_id!,
           team: {
-            teamId: parseInt(team_id),
-            teamName: team_name,
+            teamId: verified.teamId,
+            teamName: teamDetails.teamName || verified.teamName,
             leagueId: teamDetails?.leagueId,
             leagueSystemId: teamDetails?.leagueSystemId,
             leagueName: teamDetails?.leagueName,
@@ -437,8 +404,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           },
           managerName: pending.manager_name,
           hattrickUserId: pending.hattrick_user_id,
-          accessToken: pending.access_token,
-          accessTokenSecret: pending.access_token_secret,
+          seasonNumber: tournament.season,
           logoUrl,
           countryId,
           countryName,
@@ -450,10 +416,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           joinStory,
           skipMembershipCheck: isSuperAdmin,
           affectedPlanningIds: tournament.status === 'planning' ? undefined : affectedPlanningIds,
-        });
-
-        redirectUrl = `/t/${tournament.slug}?joined=true`;
-      }
+      };
     }
 
     // 4. Update/Create Profile
@@ -519,7 +482,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         else publicTournamentIds = Array.from(new Set((linkedTeams ?? []).map((row) => String(row.tournament_id)).filter(Boolean)));
       }
     } catch (e) {
+      if (join) throw new Error('Unable to save the verified manager account.');
       console.error('Failed to update profile during login:', e);
+    }
+
+    if (join) {
+      const result = await registerOAuthTeam(supabase, join);
+      redirectUrl = `/t/${joinSlug}?${result.waiting ? 'pending' : 'joined'}=true`;
     }
 
     // 5. Cleanup

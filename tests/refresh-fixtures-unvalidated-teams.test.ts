@@ -58,7 +58,7 @@ async function refreshScenario(t: test.TestContext, options: { reverse?: boolean
     if (method === 'PATCH' && table === 'matches') Object.assign(matches.find(match => `eq.${match.id}` === url.searchParams.get('id'))!, body);
     if (method !== 'GET') return new Response(null, { status: 204 });
     const data = table === 'tournaments' ? tournament
-      : table === 'rounds' ? rounds : table === 'teams' ? teams : table === 'fixture_warnings' ? warnings
+      : table === 'rounds' ? rounds : ['teams', 'cup_team_access'].includes(table!) ? teams : table === 'fixture_warnings' ? warnings
       : table === 'tournament_seasons' ? { id: 'season', ranking_snapshot_json: teams.map(team => ({ team_id: team.id, team_rank: team.team_rank })) }
       : table === 'tournament_season_slots' ? teams.map((team, i) => ({ id: `slot-${i}`, current_team_id: team.id }))
       : table === 'tournament_season_slot_assignments' ? [] : null;

@@ -4,35 +4,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { getActiveTournamentConflicts, registerOAuthTeam, registerReserveTeam } from '../src/server/api/_lib/chpp-register.js';
 
-interface QueryResult {
-  data: unknown;
-  error: { message: string } | null;
-}
-
-function createQuery(result: QueryResult) {
-  const query = {
-    select: () => query,
-    update: () => query,
-    eq: () => query,
-    maybeSingle: async () => result,
-  };
-  return query;
-}
-
-function createReactivationClient() {
-  const queries = [createQuery({ data: { id: 'existing-team', active: false }, error: null })];
-  const client = {
-    from: (table: string) => {
-      assert.equal(table, 'teams');
-      const query = queries.shift();
-      assert.ok(query, 'Unexpected Supabase query');
-      return query;
-    },
-  } as unknown as SupabaseClient;
-
-  return { client };
-}
-
 async function withServiceRpcMock<T>(result: unknown, run: (getPayload: () => unknown) => Promise<T>) {
   const originalUrl = process.env.SUPABASE_URL;
   const originalSecret = process.env.SUPABASE_SECRET_KEY;
@@ -74,59 +45,35 @@ const registrationInput = {
   },
   managerName: 'Dagnis',
   hattrickUserId: 8777402,
-  accessToken: 'oauth-token',
-  accessTokenSecret: 'oauth-secret',
+  seasonNumber: 2,
   teamRank: 1278,
   skipMembershipCheck: true,
 };
 
-test('rejoining an existing Season 2 team activates the row and clears its suggestion marker', async () => {
-  const mock = createReactivationClient();
-
-  await withServiceRpcMock('existing-team', async (getPayload) => {
-    const teamId = await registerOAuthTeam(mock.client, registrationInput);
-    assert.equal(teamId, 'existing-team');
-    assert.deepEqual(getPayload(), {
-      p_values: {
-        active: true,
-        reserve_active: false,
-        reserve_joined_at: null,
-        actively_waiting: false,
-        reapply_season_number: null,
-        name: 'Guåhan Goddesses',
-        manager_name: 'Dagnis',
-        logo_url: null,
-        country_id: null,
-        country_name: null,
-        league_id: 9,
-        gender_id: 2,
-        league_level: null,
-        team_rank: 1278,
-        power_rating: null,
-        power_global_rank: null,
-        power_league_rank: null,
-        power_region_rank: null,
-        join_story: null,
-        oauth_token: 'oauth-token',
-        oauth_token_secret: 'oauth-secret',
-        hattrick_user_id: 8777402,
-        joined_via_oauth: true,
-        ht_team_name: 'Guåhan Goddesses',
+test('Join submits only verified identity and the selected season, never a fixture write', async () => {
+  for (const waiting of [false, true]) {
+    const calls: string[] = [];
+    const client = {
+      async rpc(name: string, args: { p_values: Record<string, unknown>; p_season_number: number }) {
+        calls.push(name);
+        assert.equal(args.p_season_number, 2);
+        assert.equal(args.p_values.ht_team_id, registrationInput.team.teamId);
+        for (const key of ['oauth_token', 'oauth_token_secret', 'active', 'replacement_for_team_id']) {
+          assert.equal(key in args.p_values, false);
+        }
+        return { data: { id: 'membership', waiting }, error: null };
       },
-      p_existing_id: 'existing-team',
-      p_skip_membership: true,
-    });
-  });
+    } as unknown as SupabaseClient;
+    assert.deepEqual(await registerOAuthTeam(client, registrationInput), { id: 'membership', waiting });
+    assert.deepEqual(calls, ['join_cup_season']);
+  }
 });
 
-test('rejoining fails instead of reporting success when the activation update matches no row', async () => {
-  const mock = createReactivationClient();
-  await withServiceRpcMock(null, async () => {
-    await assert.rejects(
-      registerOAuthTeam(mock.client, registrationInput),
-      /Could not reactivate Guåhan Goddesses/,
-    );
-  });
+test('Join propagates failed and missing writes', async () => {
+  for (const error of [null, { message: 'Season changed' }]) {
+    const client = { rpc: async () => ({ data: null, error }) } as unknown as SupabaseClient;
+    await assert.rejects(registerOAuthTeam(client, registrationInput), /Season changed|Registration was not saved/);
+  }
 });
 
 test('site-admin reserve registration uses the guarded membership-bypass RPC', async () => {
@@ -145,6 +92,7 @@ test('site-admin reserve registration uses the guarded membership-bypass RPC', a
   await withServiceRpcMock('reserve-team', async (getPayload) => {
     const id = await registerReserveTeam(client, {
       ...registrationInput,
+      adminActorId: 321,
       skipMembershipCheck: true,
     });
     assert.equal(id, 'reserve-team');
@@ -169,15 +117,14 @@ test('site-admin reserve registration uses the guarded membership-bypass RPC', a
         power_league_rank: null,
         power_region_rank: null,
         logo_url: null,
-        oauth_token: 'oauth-token',
-        oauth_token_secret: 'oauth-secret',
         joined_via_oauth: true,
         active: false,
-        reapply_season_number: null,
         reserve_active: true,
         reserve_joined_at: null,
         actively_waiting: false,
       },
+      p_actor_id: 321,
+      p_placeholder: false,
       p_existing_id: null,
       p_skip_membership: true,
     });

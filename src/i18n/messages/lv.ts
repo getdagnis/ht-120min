@@ -249,9 +249,7 @@ const messages = {
     appg120ScoringMode: 'APPG-120',
     roundByRoundSchedule: 'Spēļu kalendārs pa kārtām',
     roundByRoundScheduleDescription: 'Pāri tiek izveidoti pa vienai kārtai, kad tā kļūst aktuāla.',
-    autoStartSeason: '',
     planNextSeason: '',
-    autoStartNextSeasonWarning: '',
     planNextSeasonWarning: '',
 
     publishBeforeScheduling: '',
@@ -915,7 +913,6 @@ const messages = {
       misarrangedMatchThisRound: "",
       warningIssued: "",
       leave: "",
-      reJoin: "",
       postYourFinalCommentAs: "",
       yourSeasonSComment: "",
       postFinalComment: "",
