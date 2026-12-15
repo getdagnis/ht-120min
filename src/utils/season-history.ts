@@ -7,9 +7,9 @@ import {
   type Match,
   type Team,
   type TeamStanding,
-} from './standings';
-import type { MatchEventDetails, MatchSideEventDetails } from '../../shared/match-events';
-import { isAppg120ScoringMode, usesAveragePoints } from '../../shared/scoring-profile';
+} from './standings.js';
+import type { MatchEventDetails, MatchSideEventDetails } from '../../shared/match-events.js';
+import { isAppg120ScoringMode, usesAveragePoints } from '../../shared/scoring-profile.js';
 
 export type SeasonAwardKey =
   | 'champions'
@@ -429,7 +429,7 @@ export function buildSeasonHistorySnapshot(
   );
   const seasonTeams = teams
     .filter((team) => !team.is_placeholder && (team.active || participatingTeamIds.has(team.id)))
-    .map((team) => ({ ...team, active: true }));
+    .map((team) => ({ ...team, active: true, reserve_active: false }));
   const standings = calculateStandings(seasonTeams, matches, scoringMode);
   const historyEligibleStandings = getHistoryEligibleStandings(standings, scoringMode);
   const teamStatsMap = new Map<string, SeasonTeamStat>();
@@ -446,7 +446,10 @@ export function buildSeasonHistorySnapshot(
     });
   });
 
-  matches.forEach((match) => {
+  const completedMatches = matches.filter(
+    (match) => match.completed && match.home_goals != null && match.away_goals != null,
+  );
+  completedMatches.forEach((match) => {
     if (match.home_team_id && teamStatsMap.has(match.home_team_id)) {
       const stat = teamStatsMap.get(match.home_team_id)!;
       stat.yellowCards += match.home_yellow_cards || 0;
@@ -463,9 +466,6 @@ export function buildSeasonHistorySnapshot(
     }
   });
 
-  const completedMatches = matches.filter(
-    (match) => match.completed && match.home_goals !== null && match.away_goals !== null,
-  );
   const teamStats = Array.from(teamStatsMap.values()).sort((a, b) => {
     const aIndex = standings.findIndex((standing) => standing.teamId === a.teamId);
     const bIndex = standings.findIndex((standing) => standing.teamId === b.teamId);

@@ -53,7 +53,9 @@ Team planning checks are tournament-owned snapshots in `tournament_team_planning
 - `migrations/history/` is an archived legacy area.
 - Active migrations must use the root `migrations/` directory.
 - Continue the numeric sequence from the latest active migration.
-- The latest active migration is `174_incomplete_season_closure.sql`, prepared locally and not applied by the agent. Migrations 169–173 carry owner-added applied markers; markers are not independent live verification. Confirm live schema and migration history before deployment. Migration 174 must precede the corresponding season-close API and public season reads. Migration 164 remains required before deploying its admin UI and API; 162 remains required before using the manual booking worker endpoint. Earlier migration states and preflights remain in `PROJECT_STATE.md`; review the [lifecycle preflight](tournament-lifecycle-preflight.sql) before converting existing real Open/Waiting rosters.
+- Season changes use 175 before the API deployment and 176 after old consumers drain.
+  The owner reports 174 applied. Verify the target independently before rollout.
+  See [season rollout and recovery](tournament-lifecycle.md#rollout-and-validation).
 - Do not create timestamp-prefixed migration names such as `20261001050614_...`.
 - Keep migrations compatible with existing rows when possible.
 - Record migration state in `PROJECT_STATE.md` only when a schema/RPC/RLS change has architectural, security, product-direction, or substantial behavioral impact. Do not add status entries for routine fixes or small implementation details.
@@ -193,8 +195,9 @@ Database changes should also include a clear manual or automated verification pa
 
 Migration 164 adds private context for explicit admin actions without changing membership state or scheduling. The existing membership RPC still owns all transition checks; a service-only wrapper saves the latest actual admin move and optional note in the same transaction. The normal Admin add form now uses the authorized server registration path so its actor and origin are saved in that transaction; manager joins and sandbox seeding are separate flows. Old entries without a recorded origin remain unknown. The current private manager departure request is shown while it explains an Active or Past entry and is cleared on return or rejoining. An explicit site-admin Critical removal requires a known manager ID and note, and atomically stores the first private manager-level critical-removal record; ordinary warning removal stays tournament-local. The manager record is keyed to `hattrick_user_id`, independent of tournament-owned `teams` rows, to avoid binding the future manager model to legacy team identities. Migration 164 is prepared locally, not applied or deployed; verify its prerequisite RPCs and apply it before deploying the matching API/UI.
 
-The existing tournament-owned `teams` row is the source of truth. No extra
-membership table, reserve-origin status, or newcomer state is introduced.
+The flags below are the scheduler's current view. Persistent membership keeps the
+same team key. See [season ownership](tournament-lifecycle.md#ownership-and-consistency)
+for the club, manager credentials and season participation.
 
 | List | Stored membership | Controls |
 | --- | --- | --- |

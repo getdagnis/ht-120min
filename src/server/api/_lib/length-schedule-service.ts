@@ -1005,7 +1005,7 @@ async function inspectRoundBookings(
   round: StoredRound,
 ) {
   const gatewayResult = await supabase
-    .from('teams')
+    .from('cup_team_access')
     .select('id, oauth_token, oauth_token_secret')
     .eq('tournament_id', state.tournament.id)
     .not('oauth_token', 'is', null)

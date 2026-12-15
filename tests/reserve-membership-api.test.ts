@@ -155,16 +155,17 @@ test('Lobby status ownership is server-derived and organizer rounds require oper
   async function invoke(route: string, signedIn = true, extra = {}) {
     let code = 200;
     const response = { status(value: number) { code = value; return this; }, json() { return this; }, setHeader() {} };
-    await app({ method: 'POST', query: { route }, headers: { cookie: signedIn ? buildAppSessionCookie(7, 'lobby-test-secret', false) : undefined }, body: { tournamentId, teamId, status: 'open_to_invitations', p_manager_id: 9999, p_override: true, ...extra } } as never, response as never);
+    await app({ method: 'POST', query: { route }, headers: { cookie: signedIn ? buildAppSessionCookie(7, 'lobby-test-secret', false) : undefined }, body: { tournamentId, seasonNumber: 1, teamId, status: 'open_to_invitations', p_manager_id: 9999, p_override: true, ...extra } } as never, response as never);
     return code;
   }
   try {
     assert.equal(await invoke('lobby-status', false), 401);
+    assert.equal(await invoke('lobby-status', true, { seasonNumber: null }), 400);
     assert.equal(await invoke('lobby-status', true, { status: 'invalid' }), 400);
     assert.equal(await invoke('organizer-round'), 403);
     assert.equal(writes.length, 0);
     assert.equal(await invoke('lobby-status'), 200);
-    assert.deepEqual(writes.pop(), { p_tournament_id: tournamentId, p_team_id: teamId, p_status: 'open_to_invitations', p_manager_id: 7 });
+    assert.deepEqual(writes.pop(), { p_tournament_id: tournamentId, p_team_id: teamId, p_season_number: 1, p_status: 'open_to_invitations', p_manager_id: 7 });
     operations = true;
     assert.equal(await invoke('lobby-status'), 200);
     assert.equal(writes.pop()!.p_manager_id, null);
@@ -173,4 +174,54 @@ test('Lobby status ownership is server-derived and organizer rounds require oper
     for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
     Object.assign(process.env, oldEnv);
   }
+});
+
+test('season administration requires operations access and ignores client-supplied report and fixture data', async t => {
+  const oldEnv = { ...process.env }, oldFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  });
+  const tournamentId = '70000000-0000-4000-8000-000000000010';
+  Object.assign(process.env, { APP_SESSION_SECRET: 'season-test', SUPABASE_URL: 'https://season-test.invalid', SUPABASE_SECRET_KEY: 'test-service', FORGE_SUPERADMIN_HT_ID: '9999' });
+  const calls: string[] = [];
+  let allowed = false;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    assert.equal(url.hostname, 'season-test.invalid');
+    if (url.pathname.endsWith('/tournaments')) return Response.json({ organizer_id: allowed ? 7 : 8, season: 1 });
+    if (url.pathname.endsWith('/profiles')) return Response.json({ manager_name: 'Manager' });
+    if (!url.pathname.includes('/rpc/')) return Response.json([]);
+    const name = url.pathname.split('/').at(-1)!;
+    const payload = JSON.parse(String(init?.body));
+    assert.equal(payload.p_tournament_id, tournamentId);
+    assert.equal(payload.p_season_number, 1);
+    assert(!JSON.stringify(payload).includes('untrusted'));
+    calls.push(name);
+    if (name === 'season_report_source') return Response.json({ teams: [], rounds: [], slots: [], assignments: [], scoringMode: '120min' });
+    return Response.json({ id: 'season' });
+  };
+  const invoke = async (route: string, fields: Record<string, unknown>, signedIn = true) => {
+    let code = 200;
+    const response = { status(value: number) { code = value; return this; }, json() { return this; }, setHeader() {} };
+    await app({ method: 'POST', query: { route }, headers: { cookie: signedIn ? buildAppSessionCookie(7, 'season-test', false) : undefined },
+      body: { tournamentId, seasonNumber: 1, snapshot: 'untrusted', fixturesSnapshot: 'untrusted', ...fields } } as never, response as never);
+    return code;
+  };
+  const commands = [
+    ['finish-tournament-season', {}],
+    ['season-report', { action: 'generate' }],
+    ['start-tournament-season', { nextSeasonNumber: 2 }],
+    ['season-report', { action: 'clear' }],
+  ] as const;
+  for (const [name, fields] of commands) {
+    assert.equal(await invoke(name, fields, false), 401);
+    assert.equal(await invoke(name, fields), 403);
+  }
+  assert.deepEqual(calls, []);
+  allowed = true;
+  for (const [name, fields] of commands) assert.equal(await invoke(name, fields), 200);
+  assert.deepEqual(calls, ['close_cup_season', 'season_report_source', 'save_season_report',
+    'season_report_source', 'open_tournament_season', 'save_season_report']);
 });

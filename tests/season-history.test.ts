@@ -430,3 +430,26 @@ test('Average 120 min history gives substitute results to the season slot champi
   assert.deepEqual(snapshot.awards.find((award) => award.key === 'champions')?.recipientTeamIds, ['slot']);
   assert.equal(snapshot.participants.find((team) => team.teamId === 'slot')?.teamName, 'Team D');
 });
+
+test('moving to the Lobby never changes either side of a past result', () => {
+  const members = teams.slice(0, 2);
+  const match = {
+    id: 'a-b', roundNumber: 1, home_team_id: 'a', away_team_id: 'b', home_goals: 1, away_goals: 1,
+    home_slot_id: 'first', away_slot_id: 'second', completed: true, match_type: 5, went_120: true, total_minutes: 120,
+  };
+  for (const mode of ['120min', 'average120', 'appg'] as const) {
+    for (const slots of mode === 'average120'
+      ? [[], [{ id: 'first', current_team_id: 'a' }, { id: 'second', current_team_id: 'b' }]] : [[]]) {
+      const expected = buildSeasonHistorySnapshot(members, [match], mode, slots);
+      assert.equal(expected.standings.length, 2);
+      for (const count of [1, 2]) {
+        const lobby = members.map((member, index) => index < count
+          ? { ...member, active: false, reserve_active: true } : member);
+        const rebuilt = buildSeasonHistorySnapshot(lobby, [match], mode, slots);
+        assert.deepEqual(rebuilt.standings, expected.standings);
+        assert.deepEqual(rebuilt.awards, expected.awards);
+        assert.deepEqual(rebuilt.teamStats, expected.teamStats);
+      }
+    }
+  }
+});

@@ -43,7 +43,7 @@ organizer/delegated operational role before invoking it using the service role.
 The RPC locks the tournament, both rows, current-season fixtures and slots; it
 creates a deterministic backfill only when all participating fixture sides map
 unambiguously, then atomically releases the old assignment, assigns the incoming
-team, clears its reapply marker, and changes only incomplete fixture sides.
+team, and changes only incomplete fixture sides. Ordinary Join never performs this operation.
 
 ## Hard preflight and rollback boundary
 

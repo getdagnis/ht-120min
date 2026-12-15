@@ -33,8 +33,12 @@ test('live scores return successfully without scheduling or membership calls in 
       }
       return json([{ id: 'fixture-live', ht_match_id: 12345, status: 'ongoing', completed: false,
         home_team_id: 'home', away_team_id: 'away', home_goals: 0, away_goals: 0,
-        home_team: { ht_team_id: 101, oauth_token: 'fake-token', oauth_token_secret: 'fake-token-secret' },
-        away_team: { ht_team_id: 102 }, reserve_team: null, match_event_details: null }]);
+        match_event_details: null }]);
+    }
+    if (url.pathname === '/rest/v1/cup_team_access') {
+      assert.equal(url.searchParams.get('tournament_id'), 'eq.cup');
+      return json([{ id: 'home', ht_team_id: 101, oauth_token: 'fake-token', oauth_token_secret: 'fake-token-secret' },
+        { id: 'away', ht_team_id: 102 }]);
     }
     if (url.hostname === 'chpp.hattrick.org') {
       const body = url.searchParams.get('file') === 'live'

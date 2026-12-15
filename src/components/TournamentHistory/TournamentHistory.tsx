@@ -62,8 +62,8 @@ export interface TournamentHistorySeason {
   plannedStartSlot: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  hasReport?: boolean;
   snapshot: SeasonHistorySnapshot | null;
-  resultsIncomplete?: boolean;
 }
 
 export interface TournamentSeasonComment {
@@ -178,7 +178,7 @@ interface TournamentHistoryProps {
   submitComment?: (seasonId: string, teamId: string, comment: string) => Promise<TournamentSeasonComment>;
   canGenerateReport?: boolean;
   isGeneratingReport?: boolean;
-  onGenerateReport?: () => void;
+  onGenerateReport?: (seasonNumber: number) => void;
   scoringMode?: '120m' | '120min' | 'average120' | 'points' | 'appg';
   autoScrollToYearbook?: boolean;
   onCommentsLoaded?: (seasonId: string, commentCount: number) => void;
@@ -390,10 +390,9 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
   const standingsText = useTranslations('PublicUI.StandingsView');
   const yearbookRef = useRef<HTMLElement | null>(null);
   const finishedSeasons = useMemo(
-    () => seasons.filter((season) => season.status === 'finished' && !season.resultsIncomplete && season.snapshot),
+    () => seasons.filter((season) => season.status === 'finished'),
     [seasons],
   );
-  const incompleteSelected = seasons.find((season) => season.seasonNumber === selectedSeasonNumber && season.resultsIncomplete);
   const selectedSeason =
     finishedSeasons.find((season) => season.seasonNumber === selectedSeasonNumber) || finishedSeasons.at(-1) || null;
   const selectedSeasonId = selectedSeason?.id ?? null;
@@ -482,27 +481,21 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
     }
   }, [commentDrafts, currentHtUserId, loadedCommentDraftStorageKey, selectedSeason]);
 
-  if (incompleteSelected) {
-    return <div className={styles.emptyHistoryReport}>
-      <p>Season {incompleteSelected.seasonNumber} closed with incomplete results. Its fixtures remain available in the Fixtures tab. Definitive standings and a History report have not been published.</p>
-      {finishedSeasons.map((season) => <Button key={season.id} size="sm"
-        onClick={() => onSelectSeason?.(season.seasonNumber)}>View Season {season.seasonNumber} report</Button>)}
-    </div>;
-  }
-
   if (finishedSeasons.length === 0 || !selectedSeason || !snapshot) {
-    const finishedSeasonWithoutReport = [...seasons]
-      .reverse()
-      .find((season) => season.status === 'finished' && !season.snapshot && !season.resultsIncomplete);
-
+    const finishedSeasonWithoutReport = selectedSeason;
     if (finishedSeasonWithoutReport) {
       return (
         <div className={styles.emptyHistoryReport}>
           <p>
             {uiText('season')} {finishedSeasonWithoutReport.seasonNumber} {uiText('isFinishedTheAdminCanNowGenerateAFull')}
           </p>
+          {finishedSeasons.filter((entry) => entry.hasReport || entry.snapshot).map((entry) => (
+            <Button key={entry.id} size="sm" onClick={() => onSelectSeason?.(entry.seasonNumber)}>
+              {uiText('season')} {entry.seasonNumber} {uiText('report')}
+            </Button>
+          ))}
           {canGenerateReport && onGenerateReport && (
-            <Button size="sm" onClick={onGenerateReport} disabled={isGeneratingReport}>
+            <Button size="sm" onClick={() => onGenerateReport(finishedSeasonWithoutReport.seasonNumber)} disabled={isGeneratingReport}>
               {isGeneratingReport ? uiText('generating') : uiText('generateSeasonReport')}
             </Button>
           )}
@@ -816,7 +809,7 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
     <div className={styles.history}>
       <div className={styles.seasonSelector} aria-label={uiText('tournamentSeasons')}>
         {seasons.map((season) => {
-          const selectable = season.status === 'finished' && !season.resultsIncomplete && !!season.snapshot;
+          const selectable = season.status === 'finished';
           return (
             <div key={season.id} className={styles.seasonSelectorItem}>
               <button
@@ -826,8 +819,9 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
                 onClick={() => selectable && onSelectSeason?.(season.seasonNumber)}
               >
                 <strong>{uiText('season')} {season.seasonNumber} {uiText('report')}</strong>
-                <span>{season.resultsIncomplete ? 'Results incomplete' : season.status === 'finished'
-                  ? `Finished ${formatDate(season.finishedAt) || ''}` : uiText('upcoming')}</span>
+                <span>
+                  {season.status === 'finished' ? `Finished ${formatDate(season.finishedAt) || ''}` : uiText('upcoming')}
+                </span>
               </button>
               {season.id === selectedSeason.id && snapshot && (
                 <button

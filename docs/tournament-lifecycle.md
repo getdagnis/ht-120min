@@ -11,11 +11,9 @@ leads homepage listings and featured/collection previews. Publication preserves 
 existing private/public visibility setting: private cups do not become public.
 
 A team can register in multiple Planning lists only while uncommitted elsewhere.
-Committing by publication, joining Recruiting, auto-start, or reserve promotion
-withdraws it from other Planning rosters. Withdrawals deactivate registrations and
-clear re-application suggestions; they do not delete identities, credentials, earlier
-fixtures, or history. Leaving a committed tournament does not resurrect former lists.
-Publication and auto-start drop stale conflicting participants and report their names.
+Publication, joining Recruiting and reserve promotion release the team's other
+Planning places. The team stays in those cups' Lobbies. Leaving a committed cup
+does not restore a previous application. Publication reports conflicting entries.
 Paused real tournaments remain exclusive. Finished/stopped/archived tournaments and
 test/sandbox tournaments do not claim exclusivity. Unrecognized nonterminal legacy
 statuses remain conservatively exclusive.
@@ -25,16 +23,43 @@ season's rounds, fixtures, assignments, ranking/pairing plans and champion metad
 resets lifecycle dates, and reopens registration. Existing reset guards reject played,
 started, scored or past-kickoff fixtures. Older seasons remain intact. Application
 modals explain that Hattrick friendlies are not cancelled by resetting the app.
-Later-season re-application enters Planning; explicit Auto-start remains available.
+Opening the next season starts with an empty roster in Planning.
 Tests retain their legacy Open/Waiting states and existing non-exclusive behavior.
+
+## A new season
+
+1. **Mark as finished** changes the current season and tournament statuses and
+   records the closure time and scoring mode. Missing scores, pending rounds and
+   an undecided champion are allowed. No other action runs automatically.
+2. **Generate History** uses that season's identities, recorded results, slots and
+   assignments. Clear or generate again from Manage Season, including after opening
+   the next season. The report and the fixture archive have separate lifetimes.
+3. **Open Season N registration** works with or without a report. It archives the
+   previous fixtures, keeps their database rows, clears current roster and waiting
+   choices, and creates a planned season without fixtures. Members see the Lobby.
+4. **Join** verifies the chosen club and season. Before scheduling, eligible teams
+   enter immediately while places remain. Overflow waits in the Lobby. After
+   scheduling, existing admission and replacement actions control playing places.
+   Join never changes a match. Leaving the season keeps membership. Leaving the
+   tournament ends membership while keeping the row for earlier fixtures.
 
 ## Ownership and consistency
 
-`tournaments.status` is the stored lifecycle. `teams` remains the existing
-*tournament-scoped* registration/credential record; Planning registrations express
-interest, and Recruiting/Active/Paused participation is committed. This is not a
-canonical global team identity redesign. Existing season slots continue to own
-scheduled positions and historical fixture identity.
+- A real club has one `cup_clubs.ht_team_id`. Verified managers use existing
+  profiles. The server-only `cup_team_access` view resolves a complete credential
+  pair for CHPP reads. Normal Join writes no credentials to a team row. Existing
+  legacy credentials remain available during this initial conversion.
+- `teams.id` remains the tournament membership key and all fixture foreign keys
+  stay intact. The current scheduler still reads the Active and Lobby flags.
+  Test clubs, sandbox copies and placeholders stay outside the real club index.
+- `season_participants` records a membership's season-specific admission, waiting
+  choice and public identity. Existing roster mutations and guest entries write it
+  transactionally. A finished season ignores later roster changes. Backfill uses
+  matches, assignments and reports for older seasons. No current roster is inferred
+  for old seasons. Historical fields missing from all these sources cannot be recovered.
+- The report uses the existing scoring rules. Average 120 retains slot inheritance.
+  APPG remains supported for the existing tournament. No other competition needs
+  APPG rules. A report never decides who can join the next season.
 
 [Migration 113](../migrations/113_tournament_planning_and_recruiting.sql) adds no
 new tables. Statement triggers and mutation RPCs share a short transaction advisory
@@ -47,9 +72,8 @@ Metadata-only updates and normal reads do not acquire the lock. Registration/pub
 withdrawals run within the same transaction; there are no per-team network calls or
 snapshot writes for this feature.
 
-The existing consolidated `/api/app` dispatcher gains `tournament-publication`,
-`creation-roster` and `start-tournament-season` handlers. Publication/new-season actions
-accept verified organizer/delegated operational access or the existing legacy password.
+The consolidated `/api/app` handlers for publication, finish, History and opening
+require operational access or the existing verified legacy password.
 Creation roster writes require the verified original organizer or site administrator.
 The deliberate site-administrator creation exception is preserved only through a
 service-only RPC; browser requests cannot supply the membership bypass setting.
@@ -64,16 +88,34 @@ refreshes the current visitor's personal menu only after an explicit lifecycle c
 
 ## Rollout and validation
 
-Migration 113 is **prepared, not applied by the agent**. Run the
-[read-only preflight](tournament-lifecycle-preflight.sql), review the affected real
-Open/Waiting rosters and live RPC definitions, then apply before deploying the code.
-An existing Open/Waiting real cup with current-season rounds is a hard stop, not an
-invitation to erase data. Applied migration markers remain owner bookkeeping.
-The migration is transactional: errors roll back the conversion and function changes.
-Older browser tabs should reload after rollout. No live Supabase or CHPP validation
-is implied by a successful local build.
+The owner reports migration 174 applied. Leave applied files and markers intact.
+[175](../migrations/175_cup_season_membership.sql) and
+[176](../migrations/176_retire_season_rollover.sql) are forward changes.
+Production migrations and deployments each need explicit owner approval.
 
-Manual acceptance with real authorized managers:
+1. Inspect the target schema and migration history. Rehearse on an isolated copy
+   first. Compare real club IDs, verified owners, per-cup memberships, season counts,
+   match sides, scores, bookings, assignment history and existing reports. Investigate
+   duplicate real memberships, conflicting owners and missing season evidence.
+   Do not merge ambiguous rows or print credentials. Confirm the installed
+   membership, publication, waiting, sandbox and slot function definitions.
+2. Take a recoverable backup. Apply 175 before deploying the client and API.
+   It leaves the old columns and entry points available. Keep season transitions
+   out of the cutover window. Refresh public tournament data and check a disposable
+   cup. Compare counts and verify service-only access to the private objects.
+3. Drain old servers and refresh old clients before applying 176. It retires the
+   prior closure and rollover functions, converts outstanding suggestions to neutral
+   Lobby members and removes obsolete columns. It aborts on unknown marker references.
+   Check the installed functions, triggers, retained memberships and grants again.
+4. On failure before cleanup, leave 175 installed and pause transitions while
+   resolving the deployment. After cleanup use a forward fix or restore the schema
+   on a separate copy and reconcile registrations made since backup before switching.
+   An old client alone cannot roll back the schema. Never restore over new joins.
+
+Run the disposable PostgreSQL tests only on a fresh isolated cluster. They recreate
+the public schema. The local web app normally uses production Supabase.
+
+Manual acceptance on disposable dataManual acceptance with real authorized managers:
 
 - Register one team in two Planning cups; verify direct/collection/personal visibility
   and exclusion from ordinary homepage/activity listings; explicitly featured Planning
@@ -86,8 +128,10 @@ Manual acceptance with real authorized managers:
 - Generate a schedule only after publishing. Return to Planning before play through
   the application modal; verify roster retained, current schedule cleared, and older
   seasons untouched. Verify resetting started/finished/past-kickoff fixtures fails.
-- Finish a season and exercise both next-season choices; check withdrawals for
-  Auto-start, and re-application without exclusivity for Planning.
+- Finish with one recorded score and one unresolved match. Generate History,
+  open the next season, and Join with a team from that unfinished match. Compare
+  both old fixtures and both sides of the old standings before and after Join.
+  Repeat with no report until after opening and with a fully completed season.
 - Exercise reserve admission and test/sandbox flows. Check unauthorized publication,
   creation-roster and new-season requests fail without changing any data.
 
