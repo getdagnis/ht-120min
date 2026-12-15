@@ -47,3 +47,5 @@ FROM public.tournaments t WHERE t.id=m.tournament_id AND m.reapply_season_number
 SET CONSTRAINTS ALL IMMEDIATE;
 ALTER TABLE public.teams DROP COLUMN reapply_season_number;
 COMMIT;
+
+-- applied!

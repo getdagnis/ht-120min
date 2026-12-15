@@ -410,3 +410,5 @@ GRANT EXECUTE ON FUNCTION public.close_cup_season(uuid,integer),public.open_tour
   public.join_cup_season(uuid,integer,jsonb,boolean),public.leave_cup_or_season(uuid,integer,uuid,bigint,boolean)
   TO service_role;
 COMMIT;
+
+-- applied!
