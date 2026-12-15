@@ -112,3 +112,5 @@ GRANT EXECUTE ON FUNCTION public.finish_tournament_season(uuid, integer, boolean
   TO service_role;
 
 COMMIT;
+
+-- applied!

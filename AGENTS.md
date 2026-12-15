@@ -59,6 +59,20 @@ ordinary edits do not need a separate planning document or approval ceremony.
 **The agent must justify complexity before introducing it. The user must not have
 to discover its cost in production.**
 
+## Organizer authority over application paternalism
+
+HT-120min is a tournament management tool, not a tournament rule-enforcement authority.
+
+Organizers define and manage their tournaments. The application must not invent restrictions intended to protect organizers from their own decisions.
+
+Prefer warnings, previews and reversible actions over prohibitions. If an organizer explicitly confirms an action, respect that decision.
+
+Distinguish technical invariants from product policy. Prevent genuine data corruption, unauthorized access and unintended external actions. Do not treat incomplete results, unusual schedules or unconventional tournament management as errors requiring prohibition.
+
+When removing an existing restriction, first determine whether it protects a genuine technical invariant. If not, remove it rather than introducing an exception, override flag or additional workflow.
+
+Default to freedom. Restrictions require justification; freedom does not.
+
 ## Product
 
 HT-120min is a niche community tool for recurring Hattrick friendly tournaments.
