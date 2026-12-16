@@ -282,7 +282,7 @@ function requireForgeAdmin(req: VercelRequest, res: VercelResponse) {
 
 async function loadTournament(supabase: ReturnType<typeof getServiceSupabase>, tournamentId: string) {
   const { data, error } = await supabase
-    .from('tournaments')
+    .from('current_tournaments')
     .select('id, name, slug, season, status, is_archived, is_test, scoring_mode')
     .eq('id', tournamentId)
     .maybeSingle();
@@ -325,7 +325,7 @@ async function loadCurrentRound(
 
 async function loadTournamentOptions(supabase: ReturnType<typeof getServiceSupabase>) {
   const { data: tournamentRows, error: tournamentError } = await supabase
-    .from('tournaments')
+    .from('current_tournaments')
     .select('id, name, slug, season, status, is_archived, is_test, scoring_mode, created_at, schedule_start_slot, registration_closed_at')
     .order('name', { ascending: true });
   if (tournamentError) throw tournamentError;
@@ -351,7 +351,7 @@ async function loadTournamentOptions(supabase: ReturnType<typeof getServiceSupab
           .select('id, round_id, status, completed, ht_match_id, scheduled_for, chpp_match_date, schedule_slot_type, home_team_id, away_team_id, home_team:teams!matches_home_team_id_fkey(country_name)')
           .in('round_id', roundIds)
       : Promise.resolve({ data: [], error: null }),
-    supabase.from('teams')
+    supabase.from('current_teams')
       .select('id, tournament_id, name, ht_team_id, manager_name, hattrick_user_id, country_name, active, reserve_active, is_placeholder')
       .in('tournament_id', tournamentIds)
       .eq('active', true),
@@ -1399,7 +1399,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     if (req.method === 'POST' && req.body?.action === 'refresh-rounds') {
       const supabase = getServiceSupabase();
-      const { data: rows, error } = await supabase.from('tournaments')
+      const { data: rows, error } = await supabase.from('current_tournaments')
         .select('id, name, season, status, is_archived, is_test, schedule_mode')
         .eq('schedule_mode', 'length')
         .order('name', { ascending: true });

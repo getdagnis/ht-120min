@@ -24,9 +24,9 @@ test('tournament public builder calculates fixture dates with Home snapshots dis
         requests.push(url.pathname);
         const table = url.pathname.split('/').at(-1);
         let data = [];
-        if (table === 'tournaments') data = { id: 'cup', season: 1, scoring_mode: '120min', organizer_id: 0 };
+        if (table === 'current_tournaments') data = { id: 'cup', season: 1, scoring_mode: '120min', organizer_id: 0 };
         if (table === 'rounds') data = [{ id: 'round', created_at: '2026-10-01T00:00:00Z', round_number: 1 }, { id: 'extra', created_at: '2026-10-02T00:00:00Z', round_number: 2, is_unscored: true }, { id: 'third', created_at: '2026-10-03T00:00:00Z', round_number: 3, is_unscored: true }];
-        if (table === 'teams') data = [{ id: 'a', name: 'A', active: true, ht_team_id: 1 }, { id: 'b', name: 'B', active: true, ht_team_id: 2 }];
+        if (table === 'current_teams') data = [{ id: 'a', name: 'A', active: true, ht_team_id: 1 }, { id: 'b', name: 'B', active: true, ht_team_id: 2 }];
         if (table === 'tournament_seasons') data = [{ id: 'season', season_number: 1 }];
         if (table === 'tournament_season_slots') {
           // A slow optional slot read must not delay the independent fixture read.
@@ -46,7 +46,11 @@ test('tournament public builder calculates fixture dates with Home snapshots dis
       assert.ok(JSON.stringify(result).length > 2097152);
       assert.equal(result.rounds[0].matches[0].match_date, '2026-10-03T12:00:00.000Z');
       assert.equal(result.rounds[1].is_unscored, true);
-      assert.equal(result.standings.find(team => team.teamId === 'a').played, 1);
+      const { getRegularPhaseMatches } = await import('./src/utils/length-schedule.ts');
+      const { calculateSeasonSlotStandings } = await import('./src/utils/standings.ts');
+      const standings = calculateSeasonSlotStandings(result.teams, getRegularPhaseMatches(result.rounds),
+        result.seasonSlots, result.tournament.scoring_mode, result.seasonSlotAssignments);
+      assert.equal(standings.find(team => team.teamId === 'a').played, 1);
       await buildTournamentInitialData({ id: 'cup', season: 1, scoring_mode: '120min', organizer_id: 0 }, false);
       const warmReads = requests.length;
       const reads = requests.filter(path => path.endsWith('/matches')).length;

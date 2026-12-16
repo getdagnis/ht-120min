@@ -108,7 +108,7 @@ export const SupportersWall: React.FC<SupportersWallProps> = ({ variant = 'compa
           const [{ data: profilesData }, { data: teamsData }] = await Promise.all([
             supabase.from('profiles').select('hattrick_user_id, manager_name, country_name, country_id')
               .in('hattrick_user_id', batch),
-            supabase.from('teams').select('hattrick_user_id, name').in('hattrick_user_id', batch)
+            supabase.from('current_teams').select('hattrick_user_id, name').in('hattrick_user_id', batch)
               .eq('active', true).not('is_placeholder', 'is', true),
           ]);
           for (const profile of profilesData ?? []) {

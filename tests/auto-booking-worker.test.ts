@@ -74,7 +74,7 @@ test('Forge worker defaults to audited dry-run and does not call CHPP when there
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     assert.equal(url.hostname, 'worker-test.invalid', 'CHPP must not be called in this test');
-    if (url.pathname === '/rest/v1/tournaments') {
+    if (url.pathname === '/rest/v1/current_tournaments') {
       return Response.json({ id: '00000000-0000-4000-8000-000000000001', name: 'Staburaga kauss', slug: 'staburaga-kauss', season: 1, status: 'active', is_archived: false, is_test: false, scoring_mode: 'standard' });
     }
     if (url.pathname === '/rest/v1/rounds') {

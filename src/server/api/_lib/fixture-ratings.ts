@@ -309,7 +309,7 @@ export async function loadFixtureForRatings(db: Db, fixtureId: string) {
   const { data: round, error: roundError } = await db.from('rounds').select('id,tournament_id,season_number,round_source,round_participants(team_id)').eq('id', fixture.round_id).maybeSingle();
   if (roundError) throw roundError;
   if (!round) throw new FixtureRatingsError(404, 'Fixture round not found.');
-  const { data: tournament, error: tournamentError } = await db.from('tournaments').select('id,season,status,is_archived').eq('id', round.tournament_id).maybeSingle();
+  const { data: tournament, error: tournamentError } = await db.from('current_tournaments').select('id,season,status,is_archived').eq('id', round.tournament_id).maybeSingle();
   if (tournamentError) throw tournamentError;
   if (!tournament) throw new FixtureRatingsError(404, 'Tournament not found.');
   // These two FK aliases are singular clubs. Without a generated database
@@ -322,7 +322,7 @@ export async function loadFixtureForRatings(db: Db, fixtureId: string) {
 
 /** Private, uncached read for the exact managers of upcoming arranged fixtures. */
 export async function loadVisibleFixtureRatings(db: Db, tournamentId: string, userId: number, localAdmin = false) {
-  const { data: tournament, error: tournamentError } = await db.from('tournaments')
+  const { data: tournament, error: tournamentError } = await db.from('current_tournaments')
     .select('id,season,status,is_archived').eq('id', tournamentId).maybeSingle();
   if (tournamentError) throw tournamentError;
   if (!tournament || tournament.is_archived || ['finished', 'archived', 'cancelled'].includes(tournament.status || '')) {
@@ -496,13 +496,13 @@ export async function ratingSharingAction(
 }
 
 export async function loadRatingSharingPreferences(db: Db, tournamentId: string, managerId: number) {
-  const { data: tournament, error: tournamentError } = await db.from('tournaments')
+  const { data: tournament, error: tournamentError } = await db.from('current_tournaments')
     .select('id,status,is_archived').eq('id', tournamentId).maybeSingle();
   if (tournamentError) throw tournamentError;
   if (!tournament || tournament.is_archived || ['finished', 'archived', 'cancelled', 'stopped'].includes(tournament.status || '')) {
     throw new FixtureRatingsError(404, 'Tournament not found or no longer active.');
   }
-  const { data: teams, error: teamError } = await db.from('teams')
+  const { data: teams, error: teamError } = await db.from('current_teams')
     .select('id,name,ht_team_id').eq('tournament_id', tournamentId).eq('hattrick_user_id', managerId)
     .eq('active', true).eq('reserve_active', false).not('is_placeholder', 'is', true);
   if (teamError) throw teamError;

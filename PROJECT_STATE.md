@@ -1,6 +1,8 @@
 # PROJECT_STATE.md
 
-Last updated: 2026-12-09
+Last updated: 2026-12-16
+
+**Calendar v2 is local work in progress. Hold deployment and migration 177.** The working tree replaces manual season controls with calendar reads and presents playing teams and the Lobby in the same table. [177](migrations/177_calendar_seasons.sql) derives current participation from the HT season of the last choice. Existing report copies stay untouched. Two isolated PostgreSQL tests covered rollover without writes, a skipped season, stale and repeated Join, prior fixtures and concurrent admission. Before cutover, verify the migration against a complete disposable schema, check legacy calendar assignments and view permissions, finish testing manual scheduling, replacement scoring, History and booking across the boundary, and rerun the full suite and build. The prior [lifecycle document](docs/tournament-lifecycle.md) describes 175/176. The owner handles production migrations. No deployment or live verification.
 
 The Wall of Honorary Mentions now has a prepared payment-backed view in the consolidated fundraiser API. It reads attributed, non-refunded BMC Shop purchases, enriches display data with existing profile and team lookups, and merges them by manager ID with the eight pioneer users. The owner's synthetic test payment is excluded from wall mentions only. CCalm remains an independent manual early supporter and pioneer. Home shows up to five latest supporters without pioneer-only cards; the full page shows all supporters newest first and all remaining pioneers. No migration or production data change was made for this wall integration; focused tests passed, live wall behavior is unverified. See [fundraiser operation](docs/fundraiser.md).
 

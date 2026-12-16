@@ -18,6 +18,8 @@ export interface RoundPressMatchSource {
   round_id: string;
   home_team_id: string | null;
   away_team_id: string | null;
+  match_type?: number | null;
+  appg_outcome?: Match['appg_outcome'];
   home_goals: number | null;
   away_goals: number | null;
   completed: boolean;
@@ -195,7 +197,9 @@ function standingsBeforeRound(
       home_goals: match.home_goals,
       away_goals: match.away_goals,
       went_120: match.went_120,
-      completed: match.completed || match.status === 'misarranged',
+      completed: match.completed,
+      appg_outcome: match.appg_outcome,
+      match_type: match.match_type,
       total_minutes: match.total_minutes ?? 90,
       penalty_shootout_home_goals: match.penalty_shootout_home_goals ?? null,
       penalty_shootout_away_goals: match.penalty_shootout_away_goals ?? null,

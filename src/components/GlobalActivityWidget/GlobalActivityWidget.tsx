@@ -155,7 +155,7 @@ export const GlobalActivityWidget: React.FC<GlobalActivityWidgetProps> = ({ init
             return;
 
           const { data: tournament } = await supabase
-            .from('tournaments')
+            .from('current_tournaments')
             .select('id, name, slug, country_limit, league_category, is_private, is_test, is_archived, status, season')
             .eq('id', report.tournament_id)
             .maybeSingle();

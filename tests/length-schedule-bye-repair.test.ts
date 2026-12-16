@@ -29,9 +29,9 @@ function createHarness(options: { doubleBye: boolean; warning?: boolean; unpaire
     matches: [match('round-2-pair', 'team-1', 'team-2'), match('round-2-bye-1', 'team-3', null), match('round-2-bye-2', null, 'team-4')],
   };
   const rows: Record<string, Record<string, unknown>[]> = {
-    tournaments: [{ id: 'cup', schedule_mode: 'length' }],
+    current_tournaments: [{ id: 'cup', season: 1, schedule_mode: 'length' }],
     tournament_seasons: [{ id: 'season-1', schedule_plan_json: {}, ranking_snapshot_json: teams.map(team => ({ team_id: team.id, team_rank: team.team_rank })) }],
-    rounds: options.secondRound ? [round, laterRound] : [round], teams,
+    rounds: options.secondRound ? [round, laterRound] : [round], current_teams: teams,
     tournament_season_slots: teams.map(team => ({ id: `slot-${team.id}`, current_team_id: team.id })),
     tournament_season_slot_assignments: [],
     fixture_warnings: options.warning ? [{ team_id: 'team-1', active: true }] : [],
@@ -43,7 +43,7 @@ function createHarness(options: { doubleBye: boolean; warning?: boolean; unpaire
       return {
         select() { return this; },
         eq(column: string, value: unknown) {
-          if (table === 'teams' && column === 'active') activeFilter = value;
+          if (table === 'current_teams' && column === 'active') activeFilter = value;
           return this;
         },
         in() { return this; },

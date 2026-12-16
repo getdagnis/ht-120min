@@ -56,7 +56,7 @@ export async function loadSandboxSnapshotInput(
   },
 ) {
   const { data: source, error: sourceError } = await supabase
-    .from('tournaments')
+    .from('current_tournaments')
     .select('id, name, season, league_category, is_test, registration_type')
     .eq('id', input.sourceTournamentId)
     .maybeSingle();
@@ -68,7 +68,7 @@ export async function loadSandboxSnapshotInput(
 
   const [{ data: teams, error: teamsError }, { data: season, error: seasonError }] = await Promise.all([
     supabase
-      .from('teams')
+      .from('current_teams')
       .select('id, name, ht_team_id, active, is_placeholder, reserve_active, manager_name')
       .eq('tournament_id', input.sourceTournamentId),
     supabase

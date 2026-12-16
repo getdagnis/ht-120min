@@ -1,3 +1,4 @@
+import { getHattrickWeekFromDate } from '../../../utils/hattrick-calendar.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { ChppTeamOption, ParsedManagerCompendium, ParsedTeamDetails } from '../_lib/chpp-xml.js';
 import { getServiceSupabase } from '../_lib/supabase.js';
@@ -170,9 +171,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const { data: teamRowsRaw, error: teamsError } = await supabase
-      .from('teams')
+      .from('current_teams')
       .select(
-        'id, tournament_id, ht_team_id, active, is_placeholder, joined_via_oauth, hattrick_user_id, tournaments!teams_tournament_id_fkey(status, registration_type, is_test, is_archived)',
+        'id, tournament_id, ht_team_id, active, is_placeholder, joined_via_oauth, hattrick_user_id, tournaments:current_tournaments!teams_tournament_id_fkey(status, registration_type, is_test, is_archived)',
       )
       .in('ht_team_id', verifiedRequestedIds)
       .eq('active', true);
@@ -336,7 +337,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(403).json({ error: 'Could not verify this club. Reconnect with Hattrick.' });
       }
       const { data: tournament, error: tErr } = await supabase
-        .from('tournaments')
+        .from('current_tournaments')
         .select('id, slug, season, status, schedule_mode, schedule_generated_at, registration_closed_at, country_limit, country_limit_format, league_category, max_country_active_teams, allow_manager_country_size_exception')
         .eq('id', pending.tournament_id)
         .single();
@@ -344,7 +345,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (tErr || !tournament) {
         throw new Error('Tournament not found');
       }
-      if (!Number.isSafeInteger(req.body.season_number) || req.body.season_number !== tournament.season) {
+      const initiated = pending.created_at && new Date(pending.created_at);
+      if (!Number.isSafeInteger(req.body.season_number) || req.body.season_number !== tournament.season ||
+          (initiated && getHattrickWeekFromDate(initiated).htSeason !== getHattrickWeekFromDate(new Date()).htSeason)) {
         return res.status(409).json({ error: 'The season changed. Refresh and join again.' });
       }
       const joinsNextRound = tournament.schedule_mode === 'length' && Boolean(tournament.schedule_generated_at);
@@ -474,7 +477,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const ownedTeamIds = (teamsJson ?? []).map((team) => team.teamId).filter((id) => Number.isSafeInteger(id) && id > 0);
       if (ownedTeamIds.length) {
         const { data: linkedTeams, error: linkedTeamsError } = await supabase
-          .from('teams')
+          .from('current_teams')
           .select('tournament_id')
           .in('ht_team_id', ownedTeamIds)
           .eq('active', true);

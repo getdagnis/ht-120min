@@ -7,7 +7,7 @@ import { checkReserveAdmission, findVerifiedReserveOwner, resolveReserveCupStatu
 function harness(t: test.TestContext, options: { count?: number; hfi?: boolean; blocked?: boolean; failure?: boolean; cup?: boolean; missingCup?: boolean; leagueCoverage?: boolean; assigned?: boolean; finished?: boolean; pastCutoff?: boolean } = {}) {
   const teams = Array.from({ length: options.count || 2 }, (_, i) => ({ id: `reserve-${i}`, name: `Reserve ${i}`, ht_team_id: 100 + i, active: false, reserve_active: true, is_placeholder: false, power_rating: 1000 + i * 100, team_rank: 100 - i, country_name: 'Germany', league_level: 4 }));
   const tables: Record<string, unknown> = {
-    tournaments: { id: 'cup', season: 1, schedule_mode: 'length', status: 'active', max_teams: 4, league_category: options.hfi ? 'hfi' : 'male' },
+    current_tournaments: { id: 'cup', season: 1, schedule_mode: 'length', status: 'active', max_teams: 4, league_category: options.hfi ? 'hfi' : 'male' },
     rounds: [{ id: 'round', phase: options.finished ? 'postseason' : 'regular', phase_status: 'materialized', round_number: 2, reserved_slot_id: 'S95-W13-midweek', reserved_slot_kind: 'midweek_friendly', reserved_slot_date: options.pastCutoff ? '2020-11-04T18:25:00Z' : '2030-03-20T00:00:00Z' }],
     tournament_seasons: { id: 'season' },
     matches: options.assigned ? [{ reserve_team_id: teams[0]!.id }] : [],
@@ -20,7 +20,7 @@ function harness(t: test.TestContext, options: { count?: number; hfi?: boolean; 
       const query = {
         update() { return this; }, select() { return this; }, eq() { return this; }, in() { return this; }, order() { return this; }, limit() { return this; },
         neq() { conflict = true; return this; }, not() { gateway = true; return this; },
-        then(resolve: (result: unknown) => unknown) { return Promise.resolve({ data: ['teams', 'cup_team_access'].includes(table) ? conflict ? [] : teams : tables[table], count: 4, error: null }).then(resolve); },
+        then(resolve: (result: unknown) => unknown) { return Promise.resolve({ data: ['current_teams', 'cup_team_access'].includes(table) ? conflict ? [] : teams : tables[table], count: 4, error: null }).then(resolve); },
         single() { return Promise.resolve({ data: tables[table], error: null }); },
         maybeSingle() { return Promise.resolve({ data: gateway ? { oauth_token: 'synthetic-token', oauth_token_secret: 'synthetic-secret' } : tables[table], error: null }); },
       }; return query;

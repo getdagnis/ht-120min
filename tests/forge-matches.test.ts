@@ -225,7 +225,7 @@ test('base round loads without CHPP while bounded state reads affect only reques
     if (url.hostname === 'chpp.hattrick.org') chppRequests++;
     const table = url.pathname.split('/').at(-1);
     let data: unknown = [];
-    if (table === 'tournaments') data = [{ id: 'tournament-1', name: 'Cup', slug: 'cup', season: 1,
+    if (table === 'current_tournaments') data = [{ id: 'tournament-1', name: 'Cup', slug: 'cup', season: 1,
       status: 'ongoing', is_archived: false, is_test: false, scoring_mode: null }];
     if (table === 'rounds') data = [{ id: 'round-1', tournament_id: 'tournament-1', created_at: '2026-10-15',
       season_number: 1, round_number: 1, phase: 'regular', phase_status: 'materialized', is_unscored: true,

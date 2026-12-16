@@ -3,60 +3,6 @@ import test from 'node:test';
 import app from '../src/server/api/app.js';
 import { buildAppSessionCookie } from '../src/server/api/_lib/app-session.js';
 
-test('reserve membership actions authenticate operations access and send only scoped IDs to service RPCs', async () => {
-  const oldEnv = { ...process.env }, oldFetch = globalThis.fetch;
-  Object.assign(process.env, { APP_SESSION_SECRET: 'reserve-test-secret', SUPABASE_URL: 'https://reserve-test.invalid',
-    SUPABASE_SECRET_KEY: 'test-service', FORGE_SUPERADMIN_HT_ID: '9999', ADMIN_HT_ID: '9999' });
-  const tournamentId = '70000000-0000-0000-0000-000000000010';
-  const teamId = '70000000-0000-0000-0000-000000000003';
-  const roundId = '70000000-0000-0000-0000-000000000021';
-  let allowed = true, rpcError = false;
-  const writes: Array<{ name: string; values: unknown }> = [];
-  globalThis.fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    assert.equal(url.hostname, 'reserve-test.invalid', 'never call real Supabase or CHPP');
-    if (url.pathname.includes('/rpc/')) {
-      writes.push({ name: url.pathname.split('/').at(-1)!, values: JSON.parse(String(init?.body)) });
-      return rpcError ? Response.json({ code: '40001', message: 'The target round changed.' }, { status: 409 })
-        : Response.json(teamId);
-    }
-    if (url.pathname.endsWith('/tournaments')) return Response.json({ organizer_id: allowed ? 7 : 8, organizer_name: 'Organizer' });
-    if (url.pathname.endsWith('/profiles')) return Response.json({ manager_name: 'Manager' });
-    assert.ok(url.pathname.endsWith('/tournament_roles'));
-    return Response.json(null);
-  };
-  const cookie = buildAppSessionCookie(7, 'reserve-test-secret', false);
-  const invoke = async (action: string, authenticated = true, extra: object = {}) => {
-    let status = 200, body: unknown;
-    const response = { status(value: number) { status = value; return this; }, json(value: unknown) { body = value; return this; }, setHeader() {} };
-    await app({ method: 'POST', query: { route: 'reserve-admission' }, headers: { cookie: authenticated ? cookie : undefined },
-      body: { action, tournamentId, teamId, roundId, ...extra } } as never, response as never);
-    return { status, body };
-  };
-  try {
-    for (const action of ['queue-next-round', 'move-to-past']) {
-      assert.equal((await invoke(action, false)).status, 401);
-      allowed = false;
-      assert.equal((await invoke(action)).status, 403);
-      allowed = true;
-    }
-    assert.equal(writes.length, 0);
-    assert.equal((await invoke('queue-next-round', true, { roundId: 'bad' })).status, 400);
-    assert.equal((await invoke('move-to-past', true, { teamId: 'bad' })).status, 400);
-    assert.equal((await invoke('queue-next-round', true, { hattrick_user_id: 123, oauth_token: 'untrusted', bypass: true })).status, 200);
-    assert.deepEqual(writes.pop(), { name: 'queue_tournament_reserve_for_next_round',
-      values: { p_tournament_id: tournamentId, p_team_id: teamId, p_round_id: roundId } });
-    assert.equal((await invoke('move-to-past')).status, 200);
-    assert.deepEqual(writes.pop(), { name: 'move_tournament_reserve_to_past', values: { p_tournament_id: tournamentId, p_team_id: teamId } });
-    rpcError = true;
-    assert.deepEqual(await invoke('queue-next-round'), { status: 409, body: { error: 'The target round changed.' } });
-  } finally {
-    globalThis.fetch = oldFetch;
-    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
-    Object.assign(process.env, oldEnv);
-  }
-});
-
 test('three-list membership uses verified roles and cannot accept a client override or manager identity', async () => {
   const oldEnv = { ...process.env }, oldFetch = globalThis.fetch;
   Object.assign(process.env, { APP_SESSION_SECRET: 'membership-test-secret', SUPABASE_URL: 'https://membership-test.invalid',
@@ -73,7 +19,7 @@ test('three-list membership uses verified roles and cannot accept a client overr
       if (rpcError) return Response.json({ code: '40001', message: 'Membership changed; refresh and retry.' }, { status: 409 });
       return Response.json(url.pathname.endsWith('get_waiting_admission_plan') ? { teamIds: [], rejected: [] } : { ok: true });
     }
-    if (url.pathname.endsWith('/tournaments')) return Response.json({ organizer_id: allowed ? 7 : 8, organizer_name: 'Organizer', season: 1, schedule_generated_at: generated ? '2026-10-21' : null });
+    if ((url.pathname.endsWith('/tournaments') || url.pathname.endsWith('/current_tournaments'))) return Response.json({ organizer_id: allowed ? 7 : 8, organizer_name: 'Organizer', season: 1, schedule_generated_at: generated ? '2026-10-21' : null });
     if (url.pathname.endsWith('/tournament_team_admin_context')) return Response.json([{
       team_id: teamId, added_by_ht_user_id: 7, last_move_reason: 'warnings', last_move_note: 'Repeated misarrangements',
     }]);
@@ -147,7 +93,7 @@ test('Lobby status ownership is server-derived and organizer rounds require oper
     const url = new URL(input instanceof Request ? input.url : String(input));
     assert.equal(url.hostname, 'lobby-test.invalid');
     if (url.pathname.includes('/rpc/')) { writes.push(JSON.parse(String(init?.body))); return Response.json({ ok: true }); }
-    if (url.pathname.endsWith('/tournaments')) return Response.json({ organizer_id: operations ? 7 : 8, season: 1, schedule_mode: 'length', schedule_generated_at: '2026-10-21' });
+    if ((url.pathname.endsWith('/tournaments') || url.pathname.endsWith('/current_tournaments'))) return Response.json({ organizer_id: operations ? 7 : 8, season: 1, schedule_mode: 'length', schedule_generated_at: '2026-10-21' });
     if (url.pathname.endsWith('/profiles')) return Response.json({ manager_name: 'Manager' });
     if (url.pathname.endsWith('/tournament_roles')) return Response.json(null);
     throw new Error('Unexpected external request.');
@@ -190,7 +136,7 @@ test('season administration requires operations access and ignores client-suppli
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     assert.equal(url.hostname, 'season-test.invalid');
-    if (url.pathname.endsWith('/tournaments')) return Response.json({ organizer_id: allowed ? 7 : 8, season: 1 });
+    if ((url.pathname.endsWith('/tournaments') || url.pathname.endsWith('/current_tournaments'))) return Response.json({ organizer_id: allowed ? 7 : 8, season: 1 });
     if (url.pathname.endsWith('/profiles')) return Response.json({ manager_name: 'Manager' });
     if (!url.pathname.includes('/rpc/')) return Response.json([]);
     const name = url.pathname.split('/').at(-1)!;
@@ -210,9 +156,7 @@ test('season administration requires operations access and ignores client-suppli
     return code;
   };
   const commands = [
-    ['finish-tournament-season', {}],
     ['season-report', { action: 'generate' }],
-    ['start-tournament-season', { nextSeasonNumber: 2 }],
     ['season-report', { action: 'clear' }],
   ] as const;
   for (const [name, fields] of commands) {
@@ -222,6 +166,5 @@ test('season administration requires operations access and ignores client-suppli
   assert.deepEqual(calls, []);
   allowed = true;
   for (const [name, fields] of commands) assert.equal(await invoke(name, fields), 200);
-  assert.deepEqual(calls, ['close_cup_season', 'season_report_source', 'save_season_report',
-    'season_report_source', 'open_tournament_season', 'save_season_report']);
+  assert.deepEqual(calls, ['season_report_source', 'save_season_report', 'save_season_report']);
 });

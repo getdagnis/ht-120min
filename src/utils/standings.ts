@@ -187,7 +187,7 @@ export function calculateStandings(
   const standingsMap: Record<string, TeamStanding> = {};
   const activeTeamIds = new Set(teams.filter((team) => team.active && !team.is_placeholder).map((team) => team.id));
   // Initialize teams
-  teams.filter((team) => !team.reserve_active && !team.is_placeholder).forEach((team) => {
+  teams.filter((team) => !team.is_placeholder).forEach((team) => {
     standingsMap[team.id] = {
       teamId: team.id,
       teamName: team.name,
@@ -221,7 +221,7 @@ export function calculateStandings(
 
   // Process completed matches
   matches.forEach((m) => {
-    if (!m.completed || m.home_goals === null || m.away_goals === null) return;
+    if (!m.completed || m.home_goals == null || m.away_goals == null) return;
 
     if (!m.home_team_id || !m.away_team_id) {
       if (isAverage120ScoringMode(scoringMode)) return; // BYEs never enter average totals.
@@ -396,12 +396,7 @@ export function calculateSeasonSlotStandings(
   slotAssignments: SeasonSlotAssignment[] = [],
   membershipBased = false,
 ): TeamStanding[] {
-  if (membershipBased) {
-    // Keep each real participant's own history. Upcoming organizer fixtures
-    // do not make inactive Lobby/Past teams standings entries.
-    return calculateStandings(teams.map(team => ({ ...team, reserve_active: false })), matches, scoringMode)
-  }
-  if (slots.length === 0) return calculateStandings(teams, matches, scoringMode);
+  if (membershipBased || slots.length === 0) return calculateStandings(teams, matches, scoringMode);
 
   const teamsById = new Map(teams.map((team) => [team.id, team]));
   const assignmentsBySlot = new Map<string, SeasonSlotAssignment[]>();

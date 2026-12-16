@@ -84,7 +84,7 @@ test('site-admin reserve registration uses the guarded membership-bypass RPC', a
   };
   const client = {
     from(table: string) {
-      assert.equal(table, 'teams');
+      assert.equal(table, 'current_teams');
       return query;
     },
   } as unknown as SupabaseClient;

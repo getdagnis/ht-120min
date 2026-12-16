@@ -45,7 +45,8 @@ function client(reply: (url: URL, body: Record<string, unknown> | null) => unkno
 }
 
 function sources(url: URL) {
-  if (url.pathname.endsWith('/tournaments')) return [tournament];
+  if (url.pathname.endsWith('/tournaments') && url.searchParams.get('select') === 'id,updated_at') return [];
+  if (url.pathname.endsWith('/current_tournaments')) return [tournament];
   if (url.pathname.endsWith('/tournament_collections')) return [];
   if (url.pathname.endsWith('/tournament_collection_memberships')) return [];
   if (url.pathname.endsWith('/fixture_warnings')) return [];
@@ -69,7 +70,7 @@ test('Home builder preserves cards, participant counts and schedules explicit ac
 });
 
 test('Home publication includes only descriptions enabled for public display', async () => {
-  const { supabase } = client((url) => url.pathname.endsWith('/tournaments')
+  const { supabase } = client((url) => url.pathname.endsWith('/current_tournaments')
     ? [{ ...tournament, description: '  Public introduction  ', show_description: true },
       { ...tournament, id: 'hidden-desc', slug: 'hidden-desc', description: 'Private draft', show_description: false }]
     : sources(url));
@@ -98,14 +99,14 @@ test('Home publication reads news presence and edit time in batches for public c
 });
 
 test('Home source failure does not build an empty successful publication', async () => {
-  for (const table of ['tournaments', 'fixture_warnings', 'news_posts']) {
+  for (const table of ['current_tournaments', 'fixture_warnings', 'news_posts']) {
     const { supabase } = client((url) => url.pathname.endsWith(`/${table}`) ? { failure: true } : sources(url));
     await assert.rejects(buildHomeSnapshot(supabase, now));
   }
 });
 
 test('nullable placeholder identities do not prevent valid public directory publication', async () => {
-  const { supabase } = client((url) => url.pathname.endsWith('/tournaments')
+  const { supabase } = client((url) => url.pathname.endsWith('/current_tournaments')
     ? [{ ...tournament, teams: [...tournament.teams, { id: 'placeholder', name: 'Pending', ht_team_id: null, joined_via_oauth: null, is_placeholder: true }] }]
     : sources(url));
   const data = parseHomeSnapshot(await buildHomeSnapshot(supabase, now));
@@ -144,7 +145,7 @@ test('older cached Home payload preserves featured promotion and removes duplica
 });
 
 test('builder excludes unlisted/stopped/test/archived tournaments, including their activity', async () => {
-  const { supabase } = client((url) => url.pathname.endsWith('/tournaments')
+  const { supabase } = client((url) => url.pathname.endsWith('/current_tournaments')
     ? [{ ...tournament, is_private: true }, { ...tournament, is_test: true }, { ...tournament, status: 'stopped' }]
     : sources(url));
   const data = parseHomeSnapshot(await buildHomeSnapshot(supabase, now));
@@ -165,7 +166,7 @@ test('published collections are many-to-many, exclude nonpublic cards and do not
   const { supabase } = client((url) => {
     if (url.pathname.endsWith('/tournament_collections')) return collections;
     if (url.pathname.endsWith('/tournament_collection_memberships')) return memberships;
-    if (url.pathname.endsWith('/tournaments')) return [tournament, { ...tournament, id: 'hidden', slug: 'hidden', is_test: true }];
+    if (url.pathname.endsWith('/current_tournaments')) return [tournament, { ...tournament, id: 'hidden', slug: 'hidden', is_test: true }];
     return sources(url);
   });
   const data = parseHomeSnapshot(await buildHomeSnapshot(supabase, now));
@@ -208,7 +209,7 @@ test('global featured promotion does not remove the same card from its collectio
     if (url.pathname.endsWith('/tournament_collection_memberships')) {
       return [{ collection_id: 'exotic', tournament_id: 'cup', is_featured: true, display_order: 1 }];
     }
-    if (url.pathname.endsWith('/tournaments')) return [{ ...tournament, is_featured: true }];
+    if (url.pathname.endsWith('/current_tournaments')) return [{ ...tournament, is_featured: true }];
     return sources(url);
   });
   const data = parseHomeSnapshot(await buildHomeSnapshot(supabase, now));
@@ -220,7 +221,7 @@ test('global featured promotion does not remove the same card from its collectio
 });
 
 test('global featured promotion is additive to a non-collection catalogue section', async () => {
-  const { supabase } = client((url) => url.pathname.endsWith('/tournaments')
+  const { supabase } = client((url) => url.pathname.endsWith('/current_tournaments')
     ? [{ ...tournament, is_featured: true }]
     : sources(url));
   const data = parseHomeSnapshot(await buildHomeSnapshot(supabase, now));
@@ -388,13 +389,13 @@ test('stale worker publication rejection never rebases or approves the target', 
 
 test('Home roster embedding names its foreign key when a preferences junction also links tournaments and teams', async () => {
   const { supabase, requests } = client((url) => {
-    if (url.pathname.endsWith('/tournaments') && (url.searchParams.get('select') || '').includes('teams')) {
+    if (url.pathname.endsWith('/current_tournaments') && (url.searchParams.get('select') || '').includes('teams')) {
       assert.match(url.searchParams.get('select') || '', /teams!teams_tournament_id_fkey\s*\(/);
     }
     return sources(url);
   });
   await buildHomeSnapshot(supabase, now);
-  assert.ok(requests.some((url) => url.pathname.endsWith('/tournaments')));
+  assert.ok(requests.some((url) => url.pathname.endsWith('/current_tournaments')));
 });
 
 test('Home match counts exclude unscored organizer rounds', async () => {
@@ -406,7 +407,7 @@ test('Home match counts exclude unscored organizer rounds', async () => {
       { id: 'm2', completed: true, status: 'finished', home_team_id: 'team', away_team_id: 'other', scheduled_for: '2026-10-02T12:00:00Z', home_team: null },
     ] },
   ] };
-  const { supabase } = client(url => url.pathname.endsWith('/tournaments') && url.searchParams.get('select') !== 'id,updated_at' ? [item] : sources(url));
+  const { supabase } = client(url => url.pathname.endsWith('/current_tournaments') && url.searchParams.get('select') !== 'id,updated_at' ? [item] : sources(url));
   const data = parseHomeSnapshot(await buildHomeSnapshot(supabase, now));
   const cup = [...data.openTournaments, ...data.activeTournaments, ...data.featuredTournaments].find(row => row.id === 'cup');
   assert.equal(cup?.totalMatches, 1);

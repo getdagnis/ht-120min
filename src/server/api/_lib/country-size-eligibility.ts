@@ -21,7 +21,7 @@ export async function validateTournamentCountrySizeEligibility(
   let hasQualifyingParticipant = options.hasQualifyingParticipant ?? false;
   if (options.hasQualifyingParticipant === undefined && allowManagerException && managerId != null) {
     const { data, error } = await supabase
-      .from('teams')
+      .from('current_teams')
       .select('ht_team_id, country_id, is_placeholder, active, reserve_active, hattrick_user_id')
       .eq('tournament_id', tournamentId)
       .eq('hattrick_user_id', managerId)

@@ -439,8 +439,8 @@ async function loadVisitorTournaments(userIds: number[]) {
   if (ids.length === 0) return {} as Record<number, VisitorTournament[]>;
 
   const { data, error } = await supabase
-    .from('teams')
-    .select('hattrick_user_id, tournaments!teams_tournament_id_fkey!inner(id, name, slug, status, is_archived)')
+    .from('current_teams')
+    .select('hattrick_user_id, tournaments:current_tournaments!teams_tournament_id_fkey!inner(id, name, slug, status, is_archived)')
     .in('hattrick_user_id', ids)
     .eq('active', true)
     .eq('reserve_active', false);
@@ -584,7 +584,7 @@ async function loadDashboardChatPage(
     loadAuthorProfiles(authorIds),
     authorIds.length > 0 && tournamentIds.length > 0
       ? supabase
-          .from('teams')
+          .from('current_teams')
           .select('hattrick_user_id, tournament_id, name, country_name, country_id')
           .in('hattrick_user_id', authorIds)
           .in('tournament_id', tournamentIds)

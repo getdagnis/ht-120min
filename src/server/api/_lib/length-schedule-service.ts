@@ -128,8 +128,8 @@ function buildPairingHistory(rounds: StoredRound[]): PairingHistory {
 async function loadLengthSeason(supabase: ServiceSupabase, tournamentId: string, seasonNumber: number) {
   const [{ data: tournament, error: tournamentError }, { data: season, error: seasonError }] = await Promise.all([
     supabase
-      .from('tournaments')
-      .select('id, schedule_mode, scoring_mode, league_category, max_teams')
+      .from('current_tournaments')
+      .select('id, season, schedule_mode, scoring_mode, league_category, max_teams')
       .eq('id', tournamentId)
       .maybeSingle(),
     supabase
@@ -141,7 +141,7 @@ async function loadLengthSeason(supabase: ServiceSupabase, tournamentId: string,
   ]);
   if (tournamentError) throw tournamentError;
   if (seasonError) throw seasonError;
-  if (!tournament || tournament.schedule_mode !== 'length' || !season) return null;
+  if (!tournament || tournament.season !== seasonNumber || tournament.schedule_mode !== 'length' || !season) return null;
 
   const [{ data: roundRows, error: roundsError }, { data: slots, error: slotsError }] = await Promise.all([
     supabase
@@ -151,7 +151,7 @@ async function loadLengthSeason(supabase: ServiceSupabase, tournamentId: string,
           id, round_number, phase, phase_round_number, phase_status, round_source, is_unscored, round_participants(team_id), reserved_slot_id, reserved_slot_kind, reserved_slot_date,
           matches (
             id, home_team_id, away_team_id, home_slot_id, away_slot_id, status, completed,
-            home_goals, away_goals, went_120, total_minutes,
+            home_goals, away_goals, match_type, appg_outcome, went_120, total_minutes,
             penalty_shootout_home_goals, penalty_shootout_away_goals, schedule_resolution,
             ht_match_id, scheduled_for, finished_at, playoff_match_number
           )
@@ -186,7 +186,7 @@ async function loadLengthSeason(supabase: ServiceSupabase, tournamentId: string,
 
   // Membership is authoritative; physical slot occupancy is compatibility data.
   const { data: teams, error: teamsError } = await supabase
-    .from('teams')
+    .from('current_teams')
     .select(
       'id, name, ht_team_id, hattrick_user_id, active, replacement_for_team_id, country_name, country_id, league_id, league_level, logo_url, manager_name, team_rank, power_rating, reserve_active, is_placeholder',
     )
@@ -194,7 +194,7 @@ async function loadLengthSeason(supabase: ServiceSupabase, tournamentId: string,
     .eq('active', true);
   if (teamsError) throw teamsError;
   const { data: pendingTeams, error: pendingError } = await supabase
-    .from('teams')
+    .from('current_teams')
     .select(
       'id, name, ht_team_id, hattrick_user_id, active, replacement_for_team_id, country_name, country_id, league_id, league_level, logo_url, manager_name, team_rank, power_rating, reserve_active, actively_waiting',
     )

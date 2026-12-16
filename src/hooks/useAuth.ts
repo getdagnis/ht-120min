@@ -199,10 +199,10 @@ export const useAuth = () => {
 
       // #2 fetch user's active tournaments
       const { data: teamsDataRaw, error: teamsError } = await supabase
-        .from('teams')
+        .from('current_teams')
         .select(`
           tournament_id, 
-          tournaments!teams_tournament_id_fkey(
+          tournaments:current_tournaments!teams_tournament_id_fkey(
             id, 
             name, 
             slug, 
@@ -303,7 +303,7 @@ export const useAuth = () => {
       );
 
       const { data: organizerDataRaw } = await supabase
-        .from('tournaments')
+        .from('current_tournaments')
         .select(`
           id,
           organizer_id,

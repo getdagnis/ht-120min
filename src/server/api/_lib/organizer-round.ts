@@ -18,7 +18,7 @@ interface RoundContext {
 }
 export async function handleOrganizerRound(req: VercelRequest, res: VercelResponse, tournamentId: string, canOverride: boolean, actorId: number, unscored = false) {
   const db = getServiceSupabase();
-  const { data: tournament, error: tournamentError } = await db.from('tournaments').select('season,schedule_mode,schedule_generated_at').eq('id', tournamentId).maybeSingle();
+  const { data: tournament, error: tournamentError } = await db.from('current_tournaments').select('season,schedule_mode,schedule_generated_at').eq('id', tournamentId).maybeSingle();
   if (tournamentError) throw tournamentError;
   if (!tournament || !tournament.schedule_generated_at ||
       (tournament.schedule_mode !== 'length' && !(unscored && ['single', 'double', 'recurring'].includes(tournament.schedule_mode || '')))) {

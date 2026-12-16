@@ -41,7 +41,7 @@ export const formatOpenTournamentMeta = (tournament: OpenTournamentSummary) => {
 
 export const fetchOpenTournaments = async (): Promise<OpenTournamentSummary[]> => {
   const { data, error } = await supabase
-    .from('tournaments')
+    .from('current_tournaments')
     .select(
       `
       id,
@@ -56,7 +56,7 @@ export const fetchOpenTournaments = async (): Promise<OpenTournamentSummary[]> =
       season,
       rounds ( id, season_number ),
       max_teams,
-      teams!teams_tournament_id_fkey ( id, joined_via_oauth, active, reserve_active, is_placeholder )
+      teams:current_teams!teams_tournament_id_fkey ( id, joined_via_oauth, active, reserve_active, is_placeholder )
     `,
     )
     .eq('is_private', false);

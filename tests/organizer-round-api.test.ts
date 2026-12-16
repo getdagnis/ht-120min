@@ -14,7 +14,7 @@ test('unscored legacy context offers future slots without staged metadata or an 
     const url = new URL(String(input));
     assert.equal(url.hostname, 'organizer-test.invalid');
     const table = url.pathname.split('/').at(-1);
-    const data = table === 'tournaments' ? { season: 2, schedule_mode: mode, schedule_generated_at: '2026-09-17T00:00:00Z' }
+    const data = table === 'current_tournaments' ? { season: 2, schedule_mode: mode, schedule_generated_at: '2026-09-17T00:00:00Z' }
       : table === 'get_organizer_round_context' ? { rosterVersion: 'version', teams: [{ id: 'team', country_name: 'Guam', league_level: 1 }],
         rounds: [{ id: 'old', round_number: 1, phase: 'postseason', phase_status: 'completed', reserved_slot_id: null, reserved_slot_date: null }], history: [] }
         : table === 'organizer_saved_repair_enabled' ? true

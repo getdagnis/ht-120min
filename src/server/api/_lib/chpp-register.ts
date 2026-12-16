@@ -39,8 +39,8 @@ export async function getActiveTournamentConflicts(
   if (teamIds.length === 0) return new Map();
 
   const { data, error } = await supabase
-    .from('teams')
-    .select('ht_team_id, tournament_id, tournaments!teams_tournament_id_fkey(name, slug, status, is_test, registration_type)')
+    .from('current_teams')
+    .select('ht_team_id, tournament_id, tournaments:current_tournaments!teams_tournament_id_fkey(name, slug, status, is_test, registration_type)')
     .in('ht_team_id', teamIds)
     .eq('active', true)
     .eq('reserve_active', false)
@@ -149,7 +149,7 @@ export async function registerReserveTeam(
   }
 
   const { data: existing, error: existingError } = await supabase
-    .from('teams')
+    .from('current_teams')
     .select('id, active, reserve_active, reserve_origin, pending_entry_round_id')
     .eq('tournament_id', input.tournamentId)
     .eq('ht_team_id', input.team.teamId)

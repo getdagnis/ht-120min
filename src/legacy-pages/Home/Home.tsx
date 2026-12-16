@@ -296,7 +296,7 @@ export const Home: React.FC<{ initialData?: HomeInitialData }> = ({ initialData 
       author_ht_user_id,
       is_admin,
       created_at,
-      tournament:tournaments!news_posts_tournament_id_fkey (
+      tournament:current_tournaments!news_posts_tournament_id_fkey (
         id,
         name,
         slug,
@@ -416,7 +416,7 @@ export const Home: React.FC<{ initialData?: HomeInitialData }> = ({ initialData 
     try {
       // Fetch tournaments with validated team counts
       const { data: tournaments, error: tError } = await supabase
-        .from('tournaments')
+        .from('current_tournaments')
         .select(
           `
           id, 
@@ -457,7 +457,7 @@ export const Home: React.FC<{ initialData?: HomeInitialData }> = ({ initialData 
               away_team:teams!matches_away_team_id_fkey(country_name)
             )
           ),
-          teams!teams_tournament_id_fkey (
+          teams:current_teams!teams_tournament_id_fkey (
             id,
             name,
             ht_team_id,

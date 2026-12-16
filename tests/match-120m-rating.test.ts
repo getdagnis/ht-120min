@@ -235,7 +235,7 @@ test('reversed venues keep distinct performances with their fixture participants
   };
   const rows: Record<string, unknown> = {
     matches: match,
-    tournaments: { scoring_mode: 'appg', season: 1 },
+    current_tournaments: { scoring_mode: 'appg', season: 1 },
     rounds: { tournament_id: 'tournament', season_number: 1 },
   };
   const queries: Array<{ table: string; columns: string; filters: Record<string, unknown> }> = [];
@@ -292,7 +292,7 @@ test('rating conflicts return to application for at most one fresh-snapshot retr
       matches: { id: 'fixture', round_id: 'round', completed: true, match_event_details: details,
         home_team_id: 'home', away_team_id: 'away', home_team: { id: 'home', ht_team_id: 101 },
         away_team: { id: 'away', ht_team_id: 202 }, reserve_team: null },
-      rounds: { tournament_id: 'cup', season_number: 1 }, tournaments: { scoring_mode: '120m', season: 1 },
+      rounds: { tournament_id: 'cup', season_number: 1 }, current_tournaments: { scoring_mode: '120m', season: 1 },
     };
     let attempts = 0;
     let snapshotReads = 0;

@@ -23,9 +23,9 @@ function fixtureDb() {
     tournament_id: 'cup', oauth_token: `${owner}-token`, oauth_token_secret: 'secret' });
   const home = club('home', 11, 7), away = club('away', 22, 8), second = club('second', 33, 7);
   const rows: Record<string, Array<Record<string, unknown>>> = {
-    tournaments: [{ id: 'cup', status: 'active', season: 1, is_archived: false }],
+    current_tournaments: [{ id: 'cup', status: 'active', season: 1, is_archived: false }],
     rounds: [{ id: 'round', tournament_id: 'cup', season_number: 1 }],
-    teams: [home, away, second],
+    current_teams: [home, away, second],
     matches: [{ id: 'fixture', round_id: 'round', status: 'arranged', completed: false, ht_match_id: 123,
       home_team_id: home.id, away_team_id: away.id, home_team: home, away_team: away,
       scheduled_for: new Date(Date.now() - 86_400_000).toISOString(),
@@ -142,13 +142,13 @@ test('default-on preferences cover multiple exact clubs and reject unrelated or 
   fakeChpp();
   await setRatingSharingPreference(db as never, 'cup', 'second', 7, false, async () => {});
   assert.deepEqual(calls, ['set_team_rating_sharing']);
-  rows.tournaments[0].season = 2;
+  rows.current_tournaments[0].season = 2;
   assert.equal((await loadRatingSharingPreferences(db as never, 'cup', 7))[1].enabled, false);
 });
 
 test('a manager profile can authorize an exact club without a team-row token; missing orders still cannot share', async () => {
   const { db, rows } = fixtureDb(); fakeChpp();
-  rows.teams[0].oauth_token = null; rows.teams[0].oauth_token_secret = null;
+  rows.current_teams[0].oauth_token = null; rows.current_teams[0].oauth_token_secret = null;
   const reads: string[] = [];
   assert.equal(await autoShareFixtureRatings(db as never, 'cup', 'round', new Map(), async () => {}, async (teamId) => {
     reads.push(teamId);

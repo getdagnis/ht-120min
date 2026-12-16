@@ -181,7 +181,7 @@ test('private read gives both shares only to exact fixture managers before kicko
     { id: 'share-away', fixture_id: 'fixture', team_id: 'away', ht_match_id: 123, midfield: 11 },
   ];
   const rows: Record<string, Array<Record<string, unknown>>> = {
-    tournaments: [{ id: 'tournament', season: 1, status: 'active', is_archived: false }],
+    current_tournaments: [{ id: 'tournament', season: 1, status: 'active', is_archived: false }],
     rounds: [{ id: 'round', tournament_id: 'tournament', season_number: 1 }],
     matches: [fixture],
     profiles: [
@@ -287,7 +287,7 @@ test('home and away shares remain independent through update, failed refresh, an
       home_team: { id: 'home', ht_team_id: 11, hattrick_user_id: 7, oauth_token: 'home-token', oauth_token_secret: 'secret', active: true, is_placeholder: false },
       away_team: { id: 'away', ht_team_id: 22, hattrick_user_id: 8, oauth_token: 'away-token', oauth_token_secret: 'secret', active: true, is_placeholder: false } }],
     rounds: [{ id: 'round', tournament_id: 'tournament', season_number: 1 }],
-    tournaments: [{ id: 'tournament', season: 1, status: 'active', is_archived: false }],
+    current_tournaments: [{ id: 'tournament', season: 1, status: 'active', is_archived: false }],
     profiles: [
       { hattrick_user_id: 7, oauth_token: 'home-token', oauth_token_secret: 'secret', teams_json: null },
       { hattrick_user_id: 8, oauth_token: 'away-token', oauth_token_secret: 'secret', teams_json: null },

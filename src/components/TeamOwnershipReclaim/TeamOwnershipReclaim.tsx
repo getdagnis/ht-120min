@@ -111,7 +111,7 @@ export function TeamOwnershipReclaim({ profile, onClaimed }: TeamOwnershipReclai
       setIsFetching(true);
       try {
         const { data, error } = await supabase
-          .from('teams')
+          .from('current_teams')
           .select(
             `
             id,
@@ -121,7 +121,7 @@ export function TeamOwnershipReclaim({ profile, onClaimed }: TeamOwnershipReclai
             is_placeholder,
             joined_via_oauth,
             hattrick_user_id,
-            tournaments!teams_tournament_id_fkey(
+            tournaments:current_tournaments!teams_tournament_id_fkey(
               name,
               slug,
               status,

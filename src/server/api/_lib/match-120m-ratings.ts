@@ -21,7 +21,7 @@ export async function prepareMatch120mRatings(supabase: SupabaseClient, matchId:
     .select('tournament_id,season_number,is_unscored').eq('id', match.round_id).single();
   if (roundError) throw roundError;
   if (round.is_unscored) return null;
-  const { data: tournament, error: tournamentError } = await supabase.from('tournaments')
+  const { data: tournament, error: tournamentError } = await supabase.from('current_tournaments')
     .select('scoring_mode,season').eq('id', round.tournament_id).single();
   if (tournamentError) throw tournamentError;
   if (!usesMatch120mRatings(tournament.scoring_mode) || round.season_number !== tournament.season) return null;

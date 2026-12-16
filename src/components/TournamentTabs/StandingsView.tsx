@@ -36,7 +36,12 @@ import {
 
 import styles from '../../legacy-pages/Public/TournamentView.module.sass';
 
+import type { Team } from '../../legacy-pages/Public/TournamentView';
+
 interface StandingsViewProps {
+  lobby?: Team[];
+  seasonStats?: TeamStanding[];
+  renderLobbyActions?: (team: Team) => React.ReactNode;
   standings: TeamStanding[];
   is120minMode: boolean;
   myHtUserId: string | null;
@@ -131,6 +136,9 @@ type SortDirection = 'asc' | 'desc';
 
 export const StandingsView: React.FC<StandingsViewProps> = ({
   standings,
+  lobby = [],
+  seasonStats,
+  renderLobbyActions,
   is120minMode,
   myHtUserId,
   myManagerName = null,
@@ -479,6 +487,8 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
   };
 
   const sortIndicator = (key: StandingsSortKey) => (sortKey === key ? (sortDirection === 'asc' ? ' ↑' : ' ↓') : '');
+  const statsByTeam = new Map(seasonStats?.map(row => [row.teamId, row]));
+  const columnCount = show120minScoring ? 10 : showAppgScoring ? 8 : 9;
   const qualifiedAverageCount =
     showAppgScoring || showAverage120Scoring
       ? sortedStandings.filter((standing) => reachesAverageQuota(standing)).length
@@ -924,7 +934,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {standings.length === 0 && (
+              {standings.length === 0 && lobby.length === 0 && (
                 <tr>
                   <td className={styles.muted}>1</td>
                   <td className={styles.teamNameCell}>
@@ -1150,6 +1160,43 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                 );
               })}
             </tbody>
+            {lobby.length > 0 && (
+              <tbody className={styles.lobbyRows}>
+                <tr>
+                  <th scope="rowgroup" colSpan={columnCount} className={styles.appgQuotaLabel}>
+                    {uiText('waitingTeams')} ({lobby.length})
+                  </th>
+                </tr>
+                {lobby.map(team => {
+                  const stats = statsByTeam.get(team.id);
+                  return (
+                    <tr key={team.id} className={team.hattrick_user_id === Number(myHtUserId) ? styles.myTeamRow : ''}>
+                      <td />
+                      <td className={styles.teamNameCell}>
+                        <div className={styles.teamInfo}>
+                          <img src={team.logo_url || DEFAULT_TEAM_LOGO} alt="" className={styles.standingLogo} />
+                          <div className={styles.teamTextContainer}>
+                            <span className={styles.teamName}>{team.name}</span>
+                            <TeamByline mode="standings" teamId={team.ht_team_id} teamName={team.name}
+                              managerName={team.manager_name} managerHtId={team.hattrick_user_id}
+                              countryName={team.country_name} countryId={team.country_id} />
+                          </div>
+                        </div>
+                      </td>
+                      <td colSpan={columnCount - 2}>
+                        {stats && stats.played > 0 && (
+                          <span className={styles.muted}>
+                            {stats.played} {uiText('playedColumn')} · {stats.achievements120min} × 120′ ·{' '}
+                            {showAppgScoring ? averagePointsPerGame(stats).toFixed(2) : stats.pts} {uiText('pointsColumn')}
+                          </span>
+                        )}
+                        {renderLobbyActions?.(team)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            )}
           </table>
           <Tooltip id="appg-breakdown-tooltip" className="tooltip" />
           <Tooltip id="avg120-points-breakdown" className="tooltip" />

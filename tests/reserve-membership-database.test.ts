@@ -651,3 +651,71 @@ test('season workflow publishes and schedules only fresh joins, preserving other
   assert.equal(state(3),'f|t|f|t');
   assert.equal(prior(), original);
 });
+
+function setupCalendarCup() {
+  setupSeasonTransition();
+  sql(`ALTER TABLE tournaments ADD created_at timestamptz DEFAULT now();
+    ALTER TABLE teams ADD created_at timestamptz DEFAULT now();
+    UPDATE rounds SET reserved_slot_date=now();
+    UPDATE matches SET scheduled_for=now();
+    UPDATE tournaments SET max_teams=1,registration_closed_at=now();
+    INSERT INTO teams(id,tournament_id,name,ht_team_id,hattrick_user_id,active,reserve_active)
+       VALUES('${id(9)}','${id(10)}','Removed',9,900,false,false);`);
+  migration('177_calendar_seasons.sql');
+}
+
+const calendarCup = `'${id(10)}'`;
+const calendarJoin = (i: number, season=2) => `SELECT join_cup_season(${calendarCup},${season},${json({
+  name:'Participant '+i, ht_team_id:i, hattrick_user_id:i*100, league_id:1, country_id:1,
+})});`;
+// Override the clock only in this test's disposable schema.
+const advanceCalendar = (n: number) => sql(`CREATE OR REPLACE FUNCTION public.ht_season(at_time timestamptz DEFAULT statement_timestamp())
+  RETURNS integer LANGUAGE sql STABLE AS 'SELECT ${n}';`);
+const currentCalendar = () => Number(sql('SELECT public.ht_season()'));
+const counts = () => sql(`SELECT count(*) FILTER(WHERE active),count(*) FILTER(WHERE reserve_active),
+  count(*) FILTER(WHERE actively_waiting) FROM current_teams WHERE tournament_id=${calendarCup}`);
+
+test('HT calendar changes nothing on disk, then only an explicit Join admits a returning club', {skip:!enabled}, () => {
+  setupCalendarCup();
+  assert.equal(sql("SELECT ht_season('2027-02-28 22:59:59Z'),ht_season('2027-02-28 23:00Z')"),'96|97');
+  const now=currentCalendar();
+  sql(`SELECT set_season_lobby_status(${calendarCup},1,'${id(3)}','ready_to_join',NULL)`);
+  const original = () => sql(`SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM matches m;
+    SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM rounds r;
+    SELECT jsonb_agg(to_jsonb(p) ORDER BY team_id) FROM season_participants p WHERE season_id='${id(11)}';`);
+  const prior = original();
+  const stored = () => sql('SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM teams t; SELECT count(*) FROM tournament_seasons');
+  const roster = stored();
+  assert.equal(counts(),'2|1|1');
+  advanceCalendar(now+1);
+  assert.equal(counts(),'0|3|0');
+  assert.equal(sql('SELECT season,status,schedule_generated_at IS NULL, registration_closed_at IS NULL FROM current_tournaments'),'2|planning|t|t');
+  assert.equal(stored(),roster);
+  assert.throws(()=>sql(calendarJoin(1,1)),/season changed/i);
+  assert.equal(stored(),roster);
+  assert.equal(JSON.parse(sql(calendarJoin(1))).waiting,false);
+  assert.equal(JSON.parse(sql(calendarJoin(1))).id,id(1));
+  assert.equal(counts(),'1|2|0');
+  assert.equal(sql('SELECT count(*) FROM rounds WHERE season_number=2'),'0');
+  assert.equal(original(),prior);
+  assert.equal(JSON.parse(sql(calendarJoin(2))).waiting,true);
+  assert.equal(counts(),'1|2|1');
+  assert.equal(original(),prior);
+  const old = JSON.parse(sql(`SELECT season_report_source(${calendarCup},1)`));
+  assert.equal(old.rounds.length,2);
+  assert.equal(old.rounds[0].matches[0].home_goals,2);
+  assert.equal(old.rounds[1].matches[0].completed,false);
+  advanceCalendar(now+3);
+  assert.equal(sql('SELECT season FROM current_tournaments'),'4');
+  assert.equal(counts(),'0|3|0');
+  assert.equal(sql('SELECT count(*) FROM tournament_seasons'),'2');
+  assert.equal(original(),prior);
+});
+
+test('calendar admission serializes competing applicants for the final place', {skip:!enabled}, async () => {
+  setupCalendarCup();
+  advanceCalendar(currentCalendar()+1);
+  await Promise.all([sqlAsync(calendarJoin(1)),sqlAsync(calendarJoin(4))]);
+  assert.equal(counts(),'1|3|1');
+  assert.equal(sql('SELECT count(*) FROM tournament_seasons WHERE season_number=2'),'1');
+});

@@ -56,7 +56,7 @@ export async function loadRemainingTournamentSpotlights(tournamentId: string) {
   if (!tournament) return [];
   const participants: ManagerSpotlightParticipant[] = [];
   for (let offset = 0; ; offset += 500) {
-    const { data, error } = await db.from('teams')
+    const { data, error } = await db.from('current_teams')
       .select('id,ht_team_id,name,logo_url,country_id,country_name,league_id,manager_name,hattrick_user_id,active,reserve_active,is_placeholder')
       .eq('tournament_id', tournamentId).order('id').range(offset, offset + 499);
     if (error) throw error;

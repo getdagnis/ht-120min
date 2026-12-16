@@ -26,10 +26,10 @@ function harness(count = 12, playoffs = 3) {
   }));
   const plan = { version: 2, regular_pairings: [] as Array<Array<{ home_slot_index: number; away_slot_index: number | null }>>, postseason_rounds: playoffs };
   const tables: Record<string, unknown[]> = {
-    tournaments: [{ id: 'cup', schedule_mode: 'length', scoring_mode: 'standard' }],
+    current_tournaments: [{ id: 'cup', season: 1, schedule_mode: 'length', scoring_mode: 'standard' }],
     tournament_seasons: [{ id: 'season', schedule_plan_json: plan,
       ranking_snapshot_json: teams.map((team, i) => ({ team_id: team.id, ranking_value: 800 - i, seed: i + 1 })) }],
-    teams, rounds, tournament_season_slots: slots, tournament_season_slot_assignments: [], fixture_warnings: [],
+    current_teams: teams, rounds, tournament_season_slots: slots, tournament_season_slot_assignments: [], fixture_warnings: [],
   };
   const calls: Array<Record<string, unknown>> = [];
   const supabase = {
@@ -60,7 +60,7 @@ function harness(count = 12, playoffs = 3) {
     });
     return fixtures;
   };
-  return { teams, slots, rounds, plan, calls, progress, finishRound, assignments: tables.tournament_season_slot_assignments as Array<Record<string, unknown>>, tournament: tables.tournaments[0] as Record<string, unknown> };
+  return { teams, slots, rounds, plan, calls, progress, finishRound, assignments: tables.tournament_season_slot_assignments as Array<Record<string, unknown>>, tournament: tables.current_tournaments[0] as Record<string, unknown> };
 }
 
 test('top-eight playoffs progress through quarterfinals, semifinals and final using bracket order', async () => {

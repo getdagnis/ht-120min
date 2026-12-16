@@ -47,7 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { data: settings, error: settingsError } = await supabase
       .from('tournament_season_auto_booking_settings')
       .select(`tournament_id, season_number, enabled, updated_at,
-        tournament:tournaments!inner(id, name, slug, season, status, is_archived, is_test)`)
+        tournament:current_tournaments!inner(id, name, slug, season, status, is_archived, is_test)`)
       .eq('enabled', true)
       .order('updated_at', { ascending: true });
     if (settingsError) throw settingsError;

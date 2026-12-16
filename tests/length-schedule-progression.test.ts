@@ -71,7 +71,7 @@ function createHarness(currentFixture: ReturnType<typeof fixture>, withPendingJo
     hattrick_user_id: 203, active: false, reserve_active: true, actively_waiting: true, pending_entry_round_id: null,
   };
   const tables: Record<string, Array<Record<string, unknown>>> = {
-    tournaments: [{ id: 'tournament-1', schedule_mode: 'length', scoring_mode: 'standard' }],
+    current_tournaments: [{ id: 'tournament-1', season: 1, schedule_mode: 'length', scoring_mode: 'standard' }],
     tournament_seasons: [{
       id: 'season-1',
       schedule_plan_json: {},
@@ -87,7 +87,7 @@ function createHarness(currentFixture: ReturnType<typeof fixture>, withPendingJo
       { id: 'slot-2', current_team_id: 'team-2' },
     ],
     tournament_season_slot_assignments: [],
-    teams: withPendingJoin ? [...teams, pendingTeam] : teams,
+    current_teams: withPendingJoin ? [...teams, pendingTeam] : teams,
     fixture_warnings: warnings,
   };
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -99,11 +99,11 @@ function createHarness(currentFixture: ReturnType<typeof fixture>, withPendingJo
       const query = {
         select() { return this; },
         eq(column: string, value: unknown) {
-          if (table === 'teams') teamFilter = (row) => row[column] === value;
+          if (table === 'current_teams') teamFilter = (row) => row[column] === value;
           return this;
         },
         in(column: string, values: unknown[]) {
-          if (table === 'teams') teamFilter = (row) => values.includes(row[column]);
+          if (table === 'current_teams') teamFilter = (row) => values.includes(row[column]);
           return this;
         },
         order() { return this; },

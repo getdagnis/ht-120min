@@ -63,6 +63,7 @@ export interface TournamentHistorySeason {
   startedAt: string | null;
   finishedAt: string | null;
   hasReport?: boolean;
+  archived?: boolean;
   snapshot: SeasonHistorySnapshot | null;
 }
 
@@ -487,14 +488,14 @@ export const TournamentHistory: React.FC<TournamentHistoryProps> = ({
       return (
         <div className={styles.emptyHistoryReport}>
           <p>
-            {uiText('season')} {finishedSeasonWithoutReport.seasonNumber} {uiText('isFinishedTheAdminCanNowGenerateAFull')}
+            {uiText('season')} {finishedSeasonWithoutReport.seasonNumber} {!finishedSeasonWithoutReport.archived && uiText('isFinishedTheAdminCanNowGenerateAFull')}
           </p>
           {finishedSeasons.filter((entry) => entry.hasReport || entry.snapshot).map((entry) => (
             <Button key={entry.id} size="sm" onClick={() => onSelectSeason?.(entry.seasonNumber)}>
               {uiText('season')} {entry.seasonNumber} {uiText('report')}
             </Button>
           ))}
-          {canGenerateReport && onGenerateReport && (
+          {!finishedSeasonWithoutReport.archived && canGenerateReport && onGenerateReport && (
             <Button size="sm" onClick={() => onGenerateReport(finishedSeasonWithoutReport.seasonNumber)} disabled={isGeneratingReport}>
               {isGeneratingReport ? uiText('generating') : uiText('generateSeasonReport')}
             </Button>

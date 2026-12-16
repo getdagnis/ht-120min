@@ -1,3 +1,4 @@
+import { getHattrickWeekFromDate, getHattrickWeekStartDate } from '../../../utils/hattrick-calendar.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getMatchDateForRound } from '../../../utils/match-schedule.js';
 import { getTournamentNextMatchDate } from '../../../utils/tournament-next-match.js';
@@ -160,7 +161,7 @@ export async function buildHomeSnapshot(supabase: SupabaseClient, now = Date.now
   try {
     const [tournamentsResult, warningsResult, collectionsResult, membershipsResult] = await Promise.all([
       supabase
-        .from('tournaments')
+        .from('current_tournaments')
         .select(
           `
           id, name, slug, created_at, schedule_start_slot, schedule_generated_at, registration_closed_at, description, show_description, is_featured, is_private, is_test, status, is_archived,
@@ -172,7 +173,7 @@ export async function buildHomeSnapshot(supabase: SupabaseClient, now = Date.now
               home_team:teams!matches_home_team_id_fkey(country_name)
             )
           ),
-          teams!teams_tournament_id_fkey (id, name, ht_team_id, joined_via_oauth, created_at, active, reserve_active, is_placeholder, manager_name, hattrick_user_id, country_id, country_name, join_story)
+          teams:current_teams!teams_tournament_id_fkey (id, name, ht_team_id, joined_via_oauth, created_at, active, reserve_active, is_placeholder, manager_name, hattrick_user_id, country_id, country_name, join_story)
         `,
         )
         .eq('is_private', false),
@@ -198,7 +199,7 @@ export async function buildHomeSnapshot(supabase: SupabaseClient, now = Date.now
   const activityCutoff = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
   const twoMonthsAgo = getHomeWeeklyCutoff(now);
   const { data: weeklyRows, error: weeklyError } = await supabase.from('news_posts')
-    .select('id, tournament_id, title, content, image_url, author_name, author_ht_user_id, created_at, tournament:tournaments!news_posts_tournament_id_fkey!inner(name, slug, image_url, league_category, country_limit, country_limit_format, is_private, is_test, is_archived, status)')
+    .select('id, tournament_id, title, content, image_url, author_name, author_ht_user_id, created_at, tournament:current_tournaments!news_posts_tournament_id_fkey!inner(name, slug, image_url, league_category, country_limit, country_limit_format, is_private, is_test, is_archived, status)')
     .eq('is_admin', true).eq('tournament.is_private', false)
     .or('is_test.is.null,is_test.eq.false', { referencedTable: 'tournament' })
     .or('is_archived.is.null,is_archived.eq.false', { referencedTable: 'tournament' })
@@ -462,6 +463,7 @@ export async function buildHomeSnapshot(supabase: SupabaseClient, now = Date.now
 /** Time-driven expiry/kickoff, not a blanket snapshot TTL. */
 function getHomeNextRefreshAt(activity: HomeActivityEntry[], tournaments: HomeTournamentRow[], weekly: HomeWeeklyPost[], now: number): string | null {
   const boundaries = activity.flatMap((entry) => [Date.parse(entry.occurred_at), Date.parse(entry.occurred_at) + 7 * 86_400_000 + 1]);
+  boundaries.push(getHattrickWeekStartDate(getHattrickWeekFromDate(new Date(now)).htSeason + 1, 1).getTime());
   for (const tournament of tournaments) {
     if (tournament.is_private || tournament.is_test || tournament.is_archived || ['planning', 'stopped', 'archived'].includes(tournament.status || '')) continue;
     for (const round of tournament.rounds || []) {

@@ -84,8 +84,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, maxWidth, on
       const fetchTeams = async () => {
         setLoading(true);
         const { data } = await supabase
-          .from('teams')
-          .select('id, name, ht_team_id, logo_url, country_id, country_name, league_id, tournaments!teams_tournament_id_fkey(name, slug)')
+          .from('current_teams')
+          .select('id, name, ht_team_id, logo_url, country_id, country_name, league_id, tournaments:current_tournaments!teams_tournament_id_fkey(name, slug)')
           .eq('hattrick_user_id', profile.hattrick_user_id)
           .eq('active', true);
 

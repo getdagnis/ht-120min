@@ -7,6 +7,7 @@ type SourceMatch = Omit<ArchiveRound['matches'][number], 'home_team' | 'away_tea
   SeasonHistoryMatch & { reserve_team_id?: string | null; reserve_replaces_team_id?: string | null };
 
 export interface SeasonSource {
+  scheduleMode?: string;
   teams: Team[];
   rounds: Array<Omit<ArchiveRound, 'matches'> & { matches: SourceMatch[] }>;
   slots: SeasonSlot[];
@@ -44,5 +45,5 @@ export function generateSeasonReport(source: SeasonSource) {
       ...match, roundNumber: round.round_number, scheduledFor: match.chpp_match_date || match.scheduled_for,
       homeTeamName: match.home_team?.name, awayTeamName: match.away_team?.name,
     })));
-  return buildSeasonHistorySnapshot(source.teams, matches, source.scoringMode, source.slots, source.assignments);
+  return buildSeasonHistorySnapshot(source.teams, matches, source.scoringMode, source.scheduleMode === 'length' ? [] : source.slots, source.assignments);
 }

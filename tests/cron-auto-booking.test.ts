@@ -77,7 +77,7 @@ test('cron endpoint discovers enabled current-season tournaments and defaults to
       ]);
     }
     if (url.pathname === '/rest/v1/forge_booking_worker_runs' && init?.method !== 'POST' && init?.method !== 'PATCH') return Response.json([]);
-    if (url.pathname === '/rest/v1/tournaments') {
+    if (url.pathname === '/rest/v1/current_tournaments') {
       const id = url.searchParams.get('id')?.replace(/^eq\./, '');
       return Response.json(tournaments.find((candidate) => candidate.id === id) || null);
     }

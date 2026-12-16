@@ -31,7 +31,7 @@ test('Forge automatic booking defaults off, persists by season, and never calls 
     const url = new URL(input instanceof Request ? input.url : String(input));
     requests.push(`${init?.method || 'GET'} ${url.pathname}`);
     assert.equal(url.hostname, 'auto-booking-test.invalid', 'CHPP and other services must not be called');
-    if (url.pathname === '/rest/v1/tournaments') {
+    if (url.pathname === '/rest/v1/current_tournaments') {
       return Response.json({ id: 'cup', name: 'Cup', slug: 'cup', season, status: 'active', is_archived: false, is_test: false, scoring_mode: 'standard' });
     }
     if (url.pathname === '/rest/v1/forge_booking_worker_runs') return Response.json(activityRows);
@@ -95,7 +95,7 @@ test('Forge automatic booking defaults off, persists by season, and never calls 
   }
   assert.equal(requests.length, before, 'invalid requests must not reach Supabase');
   assert.ok(requests.every((entry) => [
-    '/rest/v1/tournaments', '/rest/v1/tournament_season_auto_booking_settings',
+    '/rest/v1/current_tournaments', '/rest/v1/tournament_season_auto_booking_settings',
     '/rest/v1/forge_booking_worker_runs', '/rest/v1/matches',
   ].some((pathname) => entry.includes(pathname))));
 });

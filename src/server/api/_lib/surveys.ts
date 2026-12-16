@@ -31,7 +31,7 @@ export function validateSurveyAnswers(value: unknown, teamIds: string[], variant
 
 async function loadActiveTeams(tournamentId: string, managerId: number) {
   const db = getServiceSupabase(6000);
-  const { data, error } = await db.from('teams')
+  const { data, error } = await db.from('current_teams')
     .select('id, ht_team_id, name, manager_name, logo_url, country_id, hattrick_user_id, active, reserve_active, is_placeholder')
     .eq('tournament_id', tournamentId).eq('hattrick_user_id', managerId).eq('active', true)
     .order('created_at', { ascending: true });
@@ -104,7 +104,7 @@ async function allRows(table: 'survey_responses' | 'teams', surveyId: string, to
   const rows: Record<string, unknown>[] = [];
   for (let start = 0; ; start += 500) {
     const query = table === 'teams'
-      ? db.from('teams').select('id, ht_team_id, hattrick_user_id, active, reserve_active, is_placeholder')
+      ? db.from('current_teams').select('id, ht_team_id, hattrick_user_id, active, reserve_active, is_placeholder')
         .eq('tournament_id', tournamentId).eq('active', true).order('id').range(start, start + 499)
       : db.from('survey_responses')
         .select('manager_ht_id, manager_name, manager_country_id, manager_importance, team_answers, completed_at')

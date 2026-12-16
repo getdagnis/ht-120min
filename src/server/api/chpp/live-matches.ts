@@ -193,7 +193,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const supabase = getServiceSupabase();
     const { data: tournament } = await supabase
-      .from('tournaments')
+      .from('current_tournaments')
       .select('scoring_mode, schedule_mode, season')
       .eq('id', String(tournament_id))
       .single();

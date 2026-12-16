@@ -24,7 +24,7 @@ test('live scores return successfully without scheduling or membership calls in 
     const url = new URL(String(input));
     calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
     const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
-    if (url.pathname === '/rest/v1/tournaments') return json({ schedule_mode: 'length', scoring_mode: 'standard', season: 1 });
+    if (url.pathname === '/rest/v1/current_tournaments') return json({ schedule_mode: 'length', scoring_mode: 'standard', season: 1 });
     if (url.pathname === '/rest/v1/rounds') return json([{ id: 'round-1' }]);
     if (url.pathname === '/rest/v1/matches') {
       if (init?.method === 'PATCH') {

@@ -841,7 +841,7 @@ async function handleManualMatchLink(req: VercelRequest, res: VercelResponse) {
     if (details.completed) {
       const serviceSupabase = getServiceSupabase();
       const { data: linkedTournament } = await serviceSupabase
-        .from('tournaments')
+        .from('current_tournaments')
         .select('schedule_mode, season')
         .eq('id', tournamentId)
         .maybeSingle();
@@ -929,7 +929,7 @@ async function handleSuggestHtMatchesInternal(req: VercelRequest, res: VercelRes
   if (!tournamentId) return res.status(400).json({ error: 'Missing tournament.' });
 
   const { data: tournament } = (await supabase
-    .from('tournaments')
+    .from('current_tournaments')
     .select('id, admin_password, season, scoring_mode')
     .eq('id', tournamentId)
     .single()) as { data: AddHtMatchTournamentRow | null };
@@ -949,7 +949,7 @@ async function handleSuggestHtMatchesInternal(req: VercelRequest, res: VercelRes
   if (!authTeam?.oauth_token) return res.status(401).json({ error: 'No CHPP-authenticated team available.' });
 
   const { data: teams } = (await supabase
-    .from('teams')
+    .from('current_teams')
     .select('id, name, ht_team_id, logo_url')
     .eq('tournament_id', tournamentId)
     .eq('active', true)) as { data: AddHtMatchTeamRow[] | null };
@@ -1071,7 +1071,7 @@ async function handleAddHtMatch(req: VercelRequest, res: VercelResponse) {
   if (!tournamentId || !htMatchId) return res.status(400).json({ error: 'Missing tournament or match id.' });
 
   const { data: tournament } = await supabase
-    .from('tournaments')
+    .from('current_tournaments')
     .select('id, admin_password, season, scoring_mode')
     .eq('id', tournamentId)
     .single();
@@ -1091,7 +1091,7 @@ async function handleAddHtMatch(req: VercelRequest, res: VercelResponse) {
   if (!authTeam?.oauth_token) return res.status(401).json({ error: 'No CHPP-authenticated team available.' });
 
   const { data: teams } = (await supabase
-    .from('teams')
+    .from('current_teams')
     .select('id, name, ht_team_id, logo_url')
     .eq('tournament_id', tournamentId)
     .eq('active', true)) as { data: AddHtMatchTeamRow[] | null };
@@ -1236,7 +1236,7 @@ async function handleTeamPlanningStatuses(req: VercelRequest, res: VercelRespons
 
   const supabase = getServiceSupabase();
   const { data: tournament, error: tournamentError } = await supabase
-    .from('tournaments')
+    .from('current_tournaments')
     .select('id, admin_password, season')
     .eq('id', tournamentId)
     .single();
@@ -1405,7 +1405,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const supabase = getServiceSupabase();
-    const { data: tournament } = await supabase.from('tournaments').select('*').eq('id', tournament_id).single();
+    const { data: tournament } = await supabase.from('current_tournaments').select('*').eq('id', tournament_id).single();
     const { data: initialRounds } = await supabase
       .from('rounds')
       .select('*, matches(*)')

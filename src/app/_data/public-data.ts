@@ -1,5 +1,8 @@
+import { getHattrickWeekFromDate } from '../../utils/hattrick-calendar.js';
 import { orderFixtureRounds } from '../../utils/organizer-round.js';
 import 'server-only';
+import { getServiceSupabase } from '../../server/api/_lib/supabase.js';
+import { archiveSeason, type SeasonSource } from '../../server/api/_lib/season-report.js';
 
 import { projectPublicFixture, projectPublicSeason } from '../../utils/public-fixture-projection.js';
 import { loadInitialTournamentSpotlights } from './spotlight.js';
@@ -10,7 +13,7 @@ import { PUBLIC_TOURNAMENT_FIELDS, PUBLIC_TEAM_FIELDS, PUBLIC_ROUND_FIELDS, PUBL
 import { tournamentCacheTag, tournamentSlugCacheTag, TOURNAMENT_CACHE_SECONDS } from '../../server/api/_lib/tournament-cache.js';
 import { getMatchDateForRound } from '../../utils/match-schedule.js';
 import { compareFixtures } from '../../utils/fixture-sorting';
-import { calculateSeasonSlotStandings, type SeasonSlotAssignment } from '../../utils/standings';
+import type { SeasonSlotAssignment } from '../../utils/standings';
 import { isCurrentParticipantTeam } from '../../utils/team-state.js';
 import { attachFixtureRatingStatus, readFixtureRatingStatuses, type FixtureRatingShareStatus } from '../../types/fixture-ratings.js';
 import {
@@ -28,7 +31,6 @@ export interface TournamentInitialData {
   tournament: Record<string, unknown>;
   teams: Record<string, unknown>[];
   rounds: Record<string, unknown>[];
-  standings: Record<string, unknown>[];
   warnings: Record<string, unknown>[];
   activityWarnings: Record<string, unknown>[];
   seasons: Record<string, unknown>[];
@@ -72,13 +74,13 @@ export const loadHomeInitialData = cache(async (attempt = 1): Promise<HomeInitia
 const readTournament = async (slug: string) => {
   const supabase = getPublicSupabase();
   if (!supabase) throw new Error('Public Supabase configuration missing.');
-  const { data, error } = await supabase.from('tournaments').select(PUBLIC_TOURNAMENT_FIELDS).eq('slug', slug).maybeSingle();
+  const { data, error } = await supabase.from('current_tournaments').select(PUBLIC_TOURNAMENT_FIELDS).eq('slug', slug).maybeSingle();
   if (error) throw error;
   return data as Record<string, unknown> | null;
 };
 
 export const loadTournamentInitialData = cache(async (slug: string): Promise<TournamentInitialData | null> => {
-  const cachedTournament = await unstable_cache(() => readTournament(slug), ['tournament-header-v2', slug], {
+  const cachedTournament = await unstable_cache(() => readTournament(slug), ['tournament-header-v3', slug, String(getHattrickWeekFromDate(new Date()).htSeason)], {
     revalidate: TOURNAMENT_CACHE_SECONDS, tags: [tournamentSlugCacheTag(slug)],
   })();
   // A background revalidation can leave a stale cached miss in place. Confirm
@@ -102,7 +104,7 @@ export async function buildTournamentInitialData(tournament: Record<string, unkn
   const seasonNumber = Number(tournament.season || 1);
   const organizerId = Number(tournament.organizer_id || 0);
   const partition = <T>(key: string[], read: () => Promise<T>): Promise<T> => fresh ? read() : unstable_cache(read,
-    ['tournament-partition-v1', tournamentId, String(seasonNumber), ...key],
+    ['tournament-partition-v2', tournamentId, String(seasonNumber), ...key],
     { revalidate: TOURNAMENT_CACHE_SECONDS, tags: [tournamentCacheTag(tournamentId), tournamentSlugCacheTag(String(tournament.slug))] })();
   const query = <T extends { error?: unknown }>(key: string, read: () => PromiseLike<T>) => partition([key], async () => {
     const result = await read();
@@ -111,14 +113,14 @@ export async function buildTournamentInitialData(tournament: Record<string, unkn
   });
   const [teamsResult, roundsResult, seasonsResult, warningsResult, announcementsResult, organizerResult] =
     await Promise.all([
-      query('teams', () => supabase.from('teams').select(PUBLIC_TEAM_FIELDS).eq('tournament_id', tournamentId).order('created_at', { ascending: true })),
+      query('teams', () => supabase.from('current_teams').select(PUBLIC_TEAM_FIELDS).eq('tournament_id', tournamentId).order('created_at', { ascending: true })),
       query('rounds', () => supabase
         .from('rounds')
         .select(PUBLIC_ROUND_FIELDS)
         .eq('tournament_id', tournamentId)
         .eq('season_number', seasonNumber)
         .order('round_number', { ascending: true })),
-      query('tournament_seasons', () => supabase.from('tournament_seasons').select('id,tournament_id,season_number,status,has_report,planned_start_slot,started_at,finished_at,champion_team_id,champion_decided_at,created_at,updated_at').eq('tournament_id', tournamentId).order('season_number', { ascending: true })),
+      query('tournament_seasons', () => supabase.from('tournament_seasons').select('id,tournament_id,season_number,ht_season,status,has_report,planned_start_slot,started_at,finished_at,champion_team_id,champion_decided_at,created_at,updated_at').eq('tournament_id', tournamentId).order('season_number', { ascending: true })),
       query('fixture_warnings', () => supabase.from('fixture_warnings').select('id,tournament_id,round_id,team_id,type,reason,active,created_at').eq('tournament_id', tournamentId)),
       query('tournament_announcements', () => supabase.from('tournament_announcements').select('id,tournament_id,content,template_key,visibility,source,is_active,created_at,hidden_at').eq('visibility', 'public').eq('is_active', true).eq('tournament_id', tournamentId).order('created_at', { ascending: false })),
       organizerId
@@ -133,8 +135,10 @@ export async function buildTournamentInitialData(tournament: Record<string, unkn
   const teamsRaw = teamsResult.data;
   const roundsRaw = roundsResult.data;
   const seasonsRaw = seasonsResult.data;
-  const warningsRaw = (warningsResult.data || []).filter((warning) => warning.active);
-  const activityWarningsRaw = (warningsResult.data || []).map(({ id, round_id, team_id, created_at }) => ({ id, round_id, team_id, created_at }));
+  const currentRoundIds = new Set((roundsRaw || []).map(round => round.id));
+  const warnings = (warningsResult.data || []).filter(warning => currentRoundIds.has(warning.round_id));
+  const warningsRaw = warnings.filter(warning => warning.active);
+  const activityWarningsRaw = warnings.map(({ id, round_id, team_id, created_at }) => ({ id, round_id, team_id, created_at }));
   const announcementsRaw = announcementsResult.data;
   const teams = (teamsRaw || []) as Record<string, unknown>[];
   const rounds = (roundsRaw || []) as Record<string, unknown>[];
@@ -271,68 +275,21 @@ export async function buildTournamentInitialData(tournament: Record<string, unkn
       .sort(compareFixtures),
   }));
 
-  // A successful slot read is required before publishing this view. Query
-  // failures must not silently cache standings without slot assignments.
   const slots = (slotsResult.data || []) as { id: string; current_team_id: string | null }[];
   const slotAssignments = (slotAssignmentsRaw || []) as SeasonSlotAssignment[];
-  const regularRoundIds = new Set(
-    rounds
-      .filter((round) => round.phase !== 'postseason' && round.is_unscored !== true)
-      .map((round) => String(round.id)),
-  );
-  const regularStandingMatches = matches.filter((match) => regularRoundIds.has(String(match.round_id)));
-  const standings = calculateSeasonSlotStandings(
-    teams.map((team) => ({
-      id: String(team.id),
-      name: String(team.name),
-      ht_team_id: Number(team.ht_team_id),
-      hattrick_user_id: Number(team.hattrick_user_id || 0) || null,
-      active: Boolean(team.active),
-      replacement_for_team_id: (team.replacement_for_team_id as string | null) || null,
-      joined_via_oauth: Boolean(team.joined_via_oauth),
-      country_name: (team.country_name as string | null) || null,
-      country_id: Number(team.country_id || 0) || null,
-      league_id: Number(team.league_id || 0) || null,
-      logo_url: (team.logo_url as string | null) || undefined,
-      manager_name: profileMap[Number(team.hattrick_user_id || 0)] || (team.manager_name as string | null) || undefined,
-      is_placeholder: Boolean(team.is_placeholder),
-      reserve_active: Boolean(team.reserve_active),
-      team_rank: Number(team.team_rank || 0) || null,
-      power_rating: team.power_rating == null ? null : Number(team.power_rating),
-    })),
-    regularStandingMatches.map((match) => ({
-      home_team_id: (match.home_team_id as string | null) || null,
-      away_team_id: (match.away_team_id as string | null) || null,
-      home_slot_id: (match.home_slot_id as string | null) || null,
-      away_slot_id: (match.away_slot_id as string | null) || null,
-      home_goals: Number(match.home_goals || 0),
-      away_goals: Number(match.away_goals || 0),
-      match_type: Number(match.match_type || 0) || null,
-      completed: Boolean(match.completed),
-      went_120: Boolean(match.went_120),
-      total_minutes: Number(match.total_minutes || 90),
-      appg_outcome: match.appg_outcome as 'ET3' | 'ET2' | 'PS1' | 'RT0' | 'OPW' | 'needs_review' | null,
-      penalty_shootout_home_goals: Number(match.penalty_shootout_home_goals || 0) || null,
-      penalty_shootout_away_goals: Number(match.penalty_shootout_away_goals || 0) || null,
-    })),
-    slots,
-    String(tournament.scoring_mode || '120min'),
-    slotAssignments,
-    tournament.schedule_mode === 'length',
-  ) as Record<string, unknown>[];
-
   return {
     tournament,
     teams: teams.map((team) => ({
       ...team,
+      manager_name: profileMap[Number(team.hattrick_user_id)] || team.manager_name || null,
       manager_country_name: managerCountries.get(Number(team.hattrick_user_id || 0))?.country_name || null,
       manager_country_id: managerCountries.get(Number(team.hattrick_user_id || 0))?.country_id || null,
     })),
     rounds: orderFixtureRounds(roundWithMatches as Array<typeof roundWithMatches[number] & { round_number: number; round_source?: string; reserved_slot_date?: string | null }>),
-    standings,
     warnings: (warningsRaw || []) as Record<string, unknown>[],
     activityWarnings: (activityWarningsRaw || []) as Record<string, unknown>[],
-    seasons: (seasonsRaw || []) as Record<string, unknown>[],
+    seasons: (seasonsRaw || []).map(season => season.season_number < seasonNumber
+      ? { ...season, status: 'finished' } : season),
     announcements: (announcementsRaw || []) as Record<string, unknown>[],
     organizerProfileName: (organizerResult.data as { manager_name?: string } | null)?.manager_name || null,
     managerSpotlight,
@@ -349,13 +306,20 @@ export async function loadTournamentSeasonPublicData(slug: string, seasonNumber:
   return unstable_cache(async () => {
     const supabase = getPublicSupabase();
     if (!supabase) throw new Error('Public Supabase configuration missing.');
-    const { data, error } = await supabase.from('tournament_seasons').select('id,season_number,snapshot_json,fixtures_snapshot_json')
+    const { data, error } = await supabase.from('tournament_seasons').select('id,season_number,ht_season,snapshot_json,fixtures_snapshot_json')
       .eq('tournament_id', String(tournament.id)).eq('season_number', seasonNumber).maybeSingle();
     if (error) throw error;
     if (!data) return null;
+    if (data.ht_season != null && seasonNumber < Number(tournament.season) && !data.fixtures_snapshot_json) {
+      const result = await getServiceSupabase().rpc('season_report_source', {
+        p_tournament_id: tournament.id, p_season_number: seasonNumber,
+      });
+      if (result.error) throw result.error;
+      if (result.data) data.fixtures_snapshot_json = archiveSeason(seasonNumber, result.data as SeasonSource);
+    }
     const { snapshot_json, fixtures_snapshot_json } = projectPublicSeason(data);
     return { id: data.id, season_number: data.season_number, snapshot_json, fixtures_snapshot_json };
-  }, ['tournament-history-public-v1', String(tournament.id), String(seasonNumber)], {
+  }, ['tournament-history-public-v2', String(tournament.id), String(tournament.season), String(seasonNumber)], {
     revalidate: TOURNAMENT_CACHE_SECONDS,
     tags: [tournamentCacheTag(String(tournament.id)), tournamentSlugCacheTag(slug)],
   })();
